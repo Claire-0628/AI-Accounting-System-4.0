@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StarLedger — AI 智能记账</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+</head>
+<body>
+
+  <!-- 背景粒子 -->
+  <canvas id="starfieldCanvas"></canvas>
+
+  <!-- 拖拽遮罩 -->
+  <div class="drop-overlay" id="dropOverlay">
+    <div class="drop-zone">
+      <div class="drop-icon">📷</div>
+      <div class="drop-title">释放以识别账单</div>
+      <div class="drop-hint">支持微信 / 支付宝截图，自动拆分多条消费</div>
+    </div>
+  </div>
+
+  <input type="file" id="ocrFileInput" class="ocr-file-input"
+         accept="image/png,image/jpeg,image/jpg,image/webp" multiple>
+
+  <!-- ================================================================
+       Header — 唯一上传入口在右上角
+       ================================================================ -->
+  <header class="header">
+    <div class="header-brand">
+      <span class="brand-dot"></span>
+      <span class="brand-name">StarLedger</span>
+    </div>
+    <div class="header-right">
+      <div class="search-box">
+        <svg class="search-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
+        </svg>
+        <input type="text" id="searchInput" class="search-input" placeholder="搜索..."
+               oninput="handleSearch(this.value)">
+      </div>
+      <button class="upload-btn" onclick="triggerOCRUpload()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+        </svg>
+        上传截图
+      </button>
+      <button class="btn btn-outline btn-sm" onclick="showAddRecordModal('expense')">+ 记一笔</button>
+    </div>
+  </header>
+
+  <!-- ================================================================
+       Main — 两栏布局
+       ================================================================ -->
+  <main class="main-layout">
+
+    <!-- 左栏：OCR 结果 + 记录列表 -->
+    <div class="col-left">
+
+      <!-- OCR 结果（上传后出现） -->
+      <section class="card ocr-results" id="ocrResultsSection" style="display:none;">
+        <div class="card-header">
+          <h2>识别结果</h2>
+          <span class="badge" id="ocrResultCount">0 条</span>
+          <div class="spacer"></div>
+          <button class="btn btn-outline btn-sm" onclick="closeOCRResults()">清除</button>
+          <button class="btn btn-primary btn-sm" onclick="importAllOCRResults()">全部导入</button>
+        </div>
+        <div class="ocr-grid" id="ocrResultsGrid"></div>
+      </section>
+
+      <!-- 消费记录列表 -->
+      <section class="card records-card">
+        <div class="card-header">
+          <h2>消费记录</h2>
+          <div class="spacer"></div>
+          <div class="bill-tabs">
+            <button class="bill-tab active" data-tab="daily" onclick="switchBillTab('daily')">日</button>
+            <button class="bill-tab" data-tab="weekly" onclick="switchBillTab('weekly')">周</button>
+            <button class="bill-tab" data-tab="monthly" onclick="switchBillTab('monthly')">月</button>
+          </div>
+        </div>
+        <!-- 账单分析摘要 -->
+        <div class="bill-summary" id="billContent"></div>
+        <!-- 记录列表 -->
+        <div class="records-scroll" id="recordsList">
+          <div class="empty-state">暂无记录</div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 右栏：统计 + 图表 + AI 分析 -->
+    <div class="col-right">
+
+      <!-- 4 统计卡片 -->
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label">本周支出</div>
+          <div class="stat-value expense" id="weekExpense">¥0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">本周收入</div>
+          <div class="stat-value income" id="weekIncome">¥0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">本月支出</div>
+          <div class="stat-value expense" id="monthExpense">¥0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">本月收入</div>
+          <div class="stat-value income" id="monthIncome">¥0</div>
+        </div>
+      </div>
+
+      <!-- 预算 -->
+      <div class="card budget-card" id="budgetProgress"></div>
+
+      <!-- 图表 -->
+      <div class="card chart-card">
+        <div class="card-header"><h2>分类分布</h2></div>
+        <div class="chart-wrap"><canvas id="categoryPieChart"></canvas></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-header"><h2>本周趋势</h2></div>
+        <div class="chart-wrap"><canvas id="weeklyTrendChart"></canvas></div>
+      </div>
+
+      <div class="card chart-card">
+        <div class="card-header"><h2>月度对比</h2></div>
+        <div class="chart-wrap"><canvas id="monthlyCompareChart"></canvas></div>
+      </div>
+
+      <!-- AI 分析 -->
+      <div class="card ai-card">
+        <div class="card-header">
+          <h2>AI 分析</h2>
+          <button class="btn btn-outline btn-sm" onclick="generateAndShowReport()">完整报告</button>
+        </div>
+        <div class="ai-body" id="aiTipsContainer">
+          <div class="ai-placeholder">记账后 AI 将自动分析消费习惯</div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- OCR 进度弹窗 -->
+  <div class="modal-overlay" id="ocrProgressModal" style="display:none;">
+    <div class="modal">
+      <div class="modal-header"><h3>AI 识别中...</h3></div>
+      <div class="modal-body ocr-progress-body">
+        <div class="ocr-preview-wrap" id="ocrPreviewImage"></div>
+        <div class="progress-status" id="ocrProgressStatus">初始化引擎...</div>
+        <div class="progress-track"><div class="progress-fill" id="ocrProgressBar"></div></div>
+        <div class="progress-pct" id="ocrProgressPercent">0%</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FAB 移动端 -->
+  <button class="fab" onclick="showAddRecordModal('expense')">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+      <path d="M12 5v14M5 12h14"/>
+    </svg>
+  </button>
+
+  <script src="js/particles.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/ocr.js"></script>
+  <script src="js/bills.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
