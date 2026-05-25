@@ -7,6 +7,7 @@
  *   娱乐   → 电影 / 游戏 / KTV / 旅游 / 会员订阅 / 其他娱乐
  *   出行   → 地铁公交 / 打车 / 高铁火车 / 共享单车 / 加油 / 其他出行
  *   生活缴费 → 话费 / 水电费 / 网费 / 房租 / 日用品 / 医疗 / 其他缴费
+ *   学习   → 课程 / 书籍 / 文具 / 考试 / 自习
  *   其他   → 用户自定义
  *
  * 分类逻辑：关键词精确匹配 → 模糊匹配 → 默认"其他"
@@ -116,6 +117,29 @@ const CATEGORY_RULES = [
   // ─── 生活缴费 / 其他缴费 ───
   { kw: ['保险','人寿','平安','太平洋保险','快递费','运费','邮费','顺丰','中通','圆通','韵达','申通','极兔','菜鸟'], cat: '生活缴费', sub: '其他缴费' },
 
+  // ─── 学习 / 课程 ───
+  { kw: ['课程','网课','培训班','辅导班','补习班','公开课','慕课','mooc','coursera',
+         '网易云课堂','腾讯课堂','学堂在线','中国大学mooc','得到','极客时间',
+         '知识星球','小鹅通','千聊','荔枝微课','知乎live','在行'], cat: '学习', sub: '课程' },
+
+  // ─── 学习 / 书籍 ───
+  { kw: ['图书','书籍','课本','教材','二手书','教辅','考研','考公','考编',
+         '多抓鱼','孔夫子','当当网','kindle','微信读书','得到电子书',
+         '豆瓣阅读','多看','蜗牛读书'], cat: '学习', sub: '书籍' },
+
+  // ─── 学习 / 文具 ───
+  { kw: ['文具','笔','本子','笔记本','文具店','晨光','得力','无印良品','muji',
+         '百乐','三菱','斑马','国誉','修正带','橡皮','尺子','文具盒'], cat: '学习', sub: '文具' },
+
+  // ─── 学习 / 考试 ───
+  { kw: ['考试','报名费','考试费','四六级','cet','托福','toefl','雅思','ielts',
+         'gre','gmat','acca','cfa','cpa','法考','教资','考研报名',
+         '驾校','驾照','普通话','计算机二级','软考'], cat: '学习', sub: '考试' },
+
+  // ─── 学习 / 自习 ───
+  { kw: ['自习','自习室','图书馆','打印','复印','打印店','扫描','论文查重',
+         '知网','查重','降重','文献','知网研学'], cat: '学习', sub: '自习' },
+
   // ─── 网购（归入其他） ───
   { kw: ['淘宝','天猫','京东','拼多多','唯品会','得物','闲鱼','1688','苏宁易购',
          '苏宁','当当','网易考拉','亚马逊','amazon','优衣库','nike','adidas',
@@ -123,27 +147,193 @@ const CATEGORY_RULES = [
 ];
 
 // ============================================================
-// UI 配置（供 ui.js / main.js 引用）
+// 默认分类定义
 // ============================================================
 
+const DEFAULT_CATEGORIES = [
+  { name: '三餐',   emoji: '🍚' },
+  { name: '加餐',   emoji: '🧋' },
+  { name: '娱乐',   emoji: '🎮' },
+  { name: '出行',   emoji: '🚌' },
+  { name: '生活缴费', emoji: '🏠' },
+  { name: '学习',   emoji: '📚' },
+  { name: '其他',   emoji: '📌' },
+];
+
 /** 一级分类 + 默认子分类列表 */
-const CATEGORY_TREE = {
+const DEFAULT_SUBS = {
   '三餐':   ['外卖', '食堂', '聚餐'],
   '加餐':   ['饮品', '零食'],
   '娱乐':   ['电影', '游戏', 'KTV', '旅游', '会员订阅', '其他娱乐'],
   '出行':   ['地铁公交', '打车', '高铁火车', '共享单车', '加油', '其他出行'],
   '生活缴费': ['话费', '水电费', '网费', '房租', '日用品', '医疗', '其他缴费'],
-  '其他':   [] // 运行时动态加载自定义项
+  '学习':   ['课程', '书籍', '文具', '考试', '自习'],
+  '其他':   []
 };
 
-/** 一级分类 emoji */
+// Backward-compat alias
+const CATEGORY_TREE = DEFAULT_SUBS;
+
+// ============================================================
+// 分类持久化存储
+// ============================================================
+
+const CATEGORIES_STORAGE_KEY = 'ai_accounting_categories';
+const SUBCATEGORIES_STORAGE_KEY = 'ai_accounting_subcategories';
+
+/**
+ * 获取所有一级分类（含用户自定义）
+ * @returns {Array<{name: string, emoji: string}>}
+ */
+function getCategories() {
+  try {
+    const stored = localStorage.getItem(CATEGORIES_STORAGE_KEY);
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // 迁移：确保默认分类都存在
+        let changed = false;
+        for (const dc of DEFAULT_CATEGORIES) {
+          if (!parsed.find(c => c.name === dc.name)) {
+            parsed.push({ name: dc.name, emoji: dc.emoji });
+            changed = true;
+          }
+        }
+        if (changed) localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(parsed));
+        return parsed;
+      }
+    }
+  } catch (e) { /* ignore */ }
+  localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(DEFAULT_CATEGORIES));
+  return [...DEFAULT_CATEGORIES];
+}
+
+function saveCategories(list) {
+  localStorage.setItem(CATEGORIES_STORAGE_KEY, JSON.stringify(list));
+}
+
+function addCategory(name, emoji) {
+  if (!name || !name.trim()) return false;
+  const trimmed = name.trim();
+  const list = getCategories();
+  if (list.find(c => c.name === trimmed)) return false; // 重名
+  list.push({ name: trimmed, emoji: emoji || '📌' });
+  saveCategories(list);
+  return true;
+}
+
+function updateCategory(oldName, newName, newEmoji) {
+  if (!newName || !newName.trim()) return false;
+  const trimmed = newName.trim();
+  const list = getCategories();
+  const idx = list.findIndex(c => c.name === oldName);
+  if (idx === -1) return false;
+  // 检查重名（排除自身）
+  if (list.find((c, i) => i !== idx && c.name === trimmed)) return false;
+  list[idx].name = trimmed;
+  if (newEmoji) list[idx].emoji = newEmoji;
+  saveCategories(list);
+
+  // 同步更新子分类 key
+  if (oldName !== trimmed) {
+    const subs = getAllSubCategories();
+    if (subs[oldName]) { subs[trimmed] = subs[oldName]; delete subs[oldName]; }
+    saveAllSubCategories(subs);
+  }
+  return true;
+}
+
+function deleteCategory(name) {
+  if (name === '其他') return false; // 保护"其他"
+  const list = getCategories();
+  const idx = list.findIndex(c => c.name === name);
+  if (idx === -1) return false;
+  list.splice(idx, 1);
+  saveCategories(list);
+
+  // 同时删除其子分类
+  const subs = getAllSubCategories();
+  delete subs[name];
+  saveAllSubCategories(subs);
+  return true;
+}
+
+/** 一级分类 emoji（从持久化数据读取） */
 function getCategoryEmoji(category) {
-  const map = { '三餐':'🍚', '加餐':'🧋', '娱乐':'🎮', '出行':'🚌', '生活缴费':'🏠', '其他':'📌', '收入':'💰' };
-  return map[category] || '📌';
+  if (category === '收入') return '💰';
+  const list = getCategories();
+  const found = list.find(c => c.name === category);
+  return found ? found.emoji : '📌';
 }
 
 // ============================================================
-// 自定义分类存储（"其他"分类下的自定义子分类）
+// 子分类持久化存储
+// ============================================================
+
+/** 获取所有子分类数据 */
+function getAllSubCategories() {
+  try {
+    const stored = localStorage.getItem(SUBCATEGORIES_STORAGE_KEY);
+    return stored ? JSON.parse(stored) : {};
+  } catch (e) { return {}; }
+}
+
+function saveAllSubCategories(map) {
+  localStorage.setItem(SUBCATEGORIES_STORAGE_KEY, JSON.stringify(map));
+}
+
+/** 获取完整的子分类列表（含自定义） */
+function getSubCategoriesFor(category) {
+  const defaults = DEFAULT_SUBS[category] || [];
+  const allStored = getAllSubCategories();
+  const customs = allStored[category] || [];
+  // 合并去重：默认 + 自定义（排除已在默认中的）
+  const merged = [...defaults];
+  customs.forEach(s => { if (!merged.includes(s)) merged.push(s); });
+  return merged;
+}
+
+function addSubCategory(category, name) {
+  if (!name || !name.trim()) return false;
+  const trimmed = name.trim();
+  const allStored = getAllSubCategories();
+  if (!allStored[category]) allStored[category] = [];
+  if (allStored[category].includes(trimmed)) return false;
+  // 也不允许与默认重名
+  const defaults = DEFAULT_SUBS[category] || [];
+  if (defaults.includes(trimmed)) return false;
+  allStored[category].push(trimmed);
+  saveAllSubCategories(allStored);
+  return true;
+}
+
+function updateSubCategory(category, oldName, newName) {
+  if (!newName || !newName.trim()) return false;
+  const trimmed = newName.trim();
+  const allStored = getAllSubCategories();
+  if (!allStored[category]) return false;
+  const idx = allStored[category].indexOf(oldName);
+  if (idx === -1) return false;
+  allStored[category][idx] = trimmed;
+  saveAllSubCategories(allStored);
+  return true;
+}
+
+function deleteSubCategory(category, name) {
+  // 不允许删除默认子分类（只允许删除自定义的）
+  const defaults = DEFAULT_SUBS[category] || [];
+  if (defaults.includes(name)) return false;
+  const allStored = getAllSubCategories();
+  if (!allStored[category]) return false;
+  const idx = allStored[category].indexOf(name);
+  if (idx === -1) return false;
+  allStored[category].splice(idx, 1);
+  saveAllSubCategories(allStored);
+  return true;
+}
+
+// ============================================================
+// 兼容旧版接口
 // ============================================================
 
 const CUSTOM_SUB_KEY = 'ai_accounting_custom_subs';
@@ -155,19 +345,12 @@ function getCustomSubCategories() {
 
 function saveCustomSubCategory(name) {
   if (!name || name.trim().length < 2) return;
-  const list = getCustomSubCategories();
   const trimmed = name.trim();
+  // 迁移到新存储
+  addSubCategory('其他', trimmed);
+  // 同时维护旧版兼容
+  const list = getCustomSubCategories();
   if (!list.includes(trimmed)) { list.push(trimmed); localStorage.setItem(CUSTOM_SUB_KEY, JSON.stringify(list)); }
-}
-
-/** 获取完整的子分类列表（含自定义） */
-function getSubCategoriesFor(category) {
-  const defaults = CATEGORY_TREE[category] || [];
-  if (category === '其他') {
-    const customs = getCustomSubCategories();
-    return [...defaults, ...customs];
-  }
-  return defaults;
 }
 
 // ============================================================
@@ -176,10 +359,6 @@ function getSubCategoriesFor(category) {
 
 /**
  * 根据备注/商户名自动识别分类
- *   1. 遍历 CATEGORY_RULES 精确匹配关键词
- *   2. 匹配成功 → 返回 { category, subCategory, confidence }
- *   3. 未匹配 → 返回 { category: '其他', subCategory: '', confidence: 0 }
- *
  * @param {string} note - 消费备注/商户名称
  * @param {number} amount - 金额（可选，用于辅助判断）
  * @returns {{ category: string, subCategory: string, confidence: number, emoji: string }}

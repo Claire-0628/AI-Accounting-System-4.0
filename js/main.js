@@ -3,8 +3,12 @@
  * 简约两栏布局 · OCR 多记录识别 · 内联编辑 · 账单分析 Tab
  */
 
-/** 一级分类选项（与 ai.js CATEGORY_TREE 一致） */
-const CATEGORY_OPTIONS = ['三餐','加餐','娱乐','出行','生活缴费','其他'];
+/** 一级分类选项（从 localStorage 动态读取） */
+function getCategoryList() {
+  return getCategories().map(c => c.name);
+}
+/** @deprecated 兼容旧代码，请使用 getCategoryList() */
+const CATEGORY_OPTIONS = ['三餐','加餐','娱乐','出行','生活缴费','学习','其他'];
 let pendingOCRResults = [];
 let currentBillTab = 'daily';
 
@@ -190,7 +194,7 @@ function toggleOCRCategoryDropdown(ev, gid) {
   const rec = item.records[parseInt(ri)];
   const dd = document.createElement('div'); dd.className = 'ocr-category-dropdown';
   // 显示 category → pick subCategory
-  dd.innerHTML = CATEGORY_OPTIONS.map(c => {
+  dd.innerHTML = getCategoryList().map(c => {
     const subs = getSubCategoriesFor(c);
     const active = c === rec.category;
     return `<div class="ocr-category-option${active?' selected':''}" onclick="changeOCRItemCategory('${gid}','${c}')">

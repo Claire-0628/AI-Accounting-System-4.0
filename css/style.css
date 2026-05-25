@@ -373,6 +373,7 @@ body {
   cursor: pointer; white-space: nowrap; transition: all var(--transition);
 }
 .btn-sm { padding: 4px 10px; font-size: 0.72rem; }
+.btn-block { display: flex; width: 100%; justify-content: center; margin-top: 8px; }
 .btn-primary { background: var(--accent); color: #fff; border: none; }
 .btn-primary:hover { filter: brightness(1.1); }
 .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text-secondary); }
@@ -427,6 +428,15 @@ body {
 .amount-input-group:focus-within { border-color: var(--border-active); }
 .amount-currency { padding: 8px 0 8px 12px; font-weight: 700; color: var(--text-secondary); background: rgba(255,255,255,0.02); }
 .amount-input { flex: 1; padding: 8px 12px; border: none; background: transparent; color: var(--text); font-size: 1rem; font-weight: 700; outline: none; }
+.type-switch { display: flex; gap: 8px; margin-bottom: 12px; }
+.type-btn {
+  flex: 1; padding: 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: transparent; color: var(--text-secondary); cursor: pointer;
+  font-size: 0.82rem; font-weight: 500; transition: all var(--transition);
+}
+.type-btn:hover { border-color: var(--border-hover); }
+.type-btn.expense.active { border-color: var(--expense); background: var(--expense-soft); color: var(--expense); }
+.type-btn.income.active { border-color: var(--income); background: var(--income-soft); color: var(--income); }
 .category-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .category-chip-btn {
   display: flex; flex-direction: column; align-items: center; gap: 3px;
@@ -436,6 +446,98 @@ body {
 .category-chip-btn:hover { border-color: var(--border-hover); }
 .category-chip-btn.active { border-color: var(--accent); background: var(--accent-soft); }
 .chip-btn-emoji { font-size: 1.1rem; }
+
+/* Form label row (label + action button) */
+.form-label-row {
+  display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;
+}
+.form-label-row label { margin-bottom: 0; }
+
+/* Category chip wrapper with edit/delete actions */
+.category-chip-btn-wrap {
+  position: relative;
+}
+.category-chip-btn-wrap .cat-chip-actions {
+  position: absolute; top: -4px; right: -4px;
+  display: flex; gap: 2px; opacity: 0;
+  transition: opacity var(--transition);
+}
+.category-chip-btn-wrap:hover .cat-chip-actions {
+  opacity: 1;
+}
+.cat-chip-edit, .cat-chip-del {
+  width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(30,30,45,0.95); border: 1px solid var(--border);
+  color: var(--text-secondary); font-size: 0.58rem;
+  display: flex; align-items: center; justify-content: center;
+  cursor: pointer; line-height: 1; transition: all var(--transition);
+}
+.cat-chip-edit:hover { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+.cat-chip-del:hover { background: var(--expense-soft); color: var(--expense); border-color: var(--expense); }
+
+/* Add category / subcategory buttons */
+.cat-add-btn, .sub-add-btn, .sub-edit-btn {
+  padding: 3px 10px; border-radius: 5px; border: 1px dashed var(--border);
+  background: transparent; color: var(--text-muted); font-size: 0.7rem; font-weight: 500;
+  cursor: pointer; transition: all var(--transition);
+}
+.cat-add-btn:hover, .sub-add-btn:hover, .sub-edit-btn:hover {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+}
+.sub-add-btn, .sub-edit-btn { padding: 2px 8px; font-size: 0.66rem; }
+.sub-label-actions { display: flex; gap: 6px; align-items: center; }
+
+/* "+" chip in category grid */
+.category-chip-btn-wrap.add-new .category-chip-btn {
+  border-style: dashed; color: var(--text-muted);
+}
+.category-chip-btn-wrap.add-new .category-chip-btn:hover {
+  border-color: var(--accent); color: var(--accent); background: var(--accent-soft);
+}
+
+/* Subcategory grid */
+.sub-category-grid {
+  display: flex; flex-wrap: wrap; gap: 6px;
+}
+.sub-chip-wrap {
+  position: relative; display: inline-flex; align-items: center;
+}
+.sub-chip-btn {
+  padding: 5px 12px; border: 1px solid var(--border); border-radius: 5px;
+  cursor: pointer; font-size: 0.74rem; color: var(--text-secondary);
+  background: rgba(255,255,255,0.02); transition: all var(--transition);
+}
+.sub-chip-btn:hover { border-color: var(--border-hover); background: rgba(255,255,255,0.04); }
+.sub-chip-btn.active {
+  border-color: var(--accent); background: var(--accent-soft); color: var(--accent);
+}
+.sub-chip-del {
+  position: absolute; top: -4px; right: -4px;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: rgba(30,30,45,0.95); border: 1px solid var(--border);
+  color: var(--text-muted); font-size: 0.5rem;
+  display: none; align-items: center; justify-content: center;
+  cursor: pointer; line-height: 1; transition: all var(--transition);
+}
+.sub-chip-wrap:hover .sub-chip-del { display: flex; }
+.sub-chip-del:hover { background: var(--expense-soft); color: var(--expense); border-color: var(--expense); }
+
+/* Sub edit row */
+.sub-edit-input-row { display: flex; gap: 6px; align-items: center; }
+.sub-edit-input-row .form-input { flex: 1; font-size: 0.8rem; padding: 6px 10px; }
+
+/* Category management modal */
+.cat-manage-modal { max-width: 360px; }
+.emoji-input-row { display: flex; flex-direction: column; gap: 6px; }
+.emoji-presets { display: flex; flex-wrap: wrap; gap: 4px; }
+.emoji-preset {
+  width: 32px; height: 32px; border-radius: 6px;
+  border: 1px solid var(--border); display: flex;
+  align-items: center; justify-content: center; font-size: 0.9rem;
+  cursor: pointer; transition: all var(--transition);
+  background: rgba(255,255,255,0.02);
+}
+.emoji-preset:hover { border-color: var(--accent); background: var(--accent-soft); transform: scale(1.1); }
 
 /* Toast */
 .toast {

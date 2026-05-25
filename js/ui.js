@@ -515,6 +515,90 @@ function showBudgetModal() {
 }
 
 /**
+ * 显示分类管理弹窗（新增 / 编辑）
+ * @param {Object} options
+ * @param {string} [options.categoryName] - 编辑时传入旧名称
+ * @param {string} [options.categoryEmoji] - 编辑时传入旧 emoji
+ * @param {Function} onSave - 保存回调 ({ name, emoji })
+ * @param {Function} [onDelete] - 删除回调（仅编辑模式）
+ */
+function showCategoryManageModal(options, onSave, onDelete) {
+  const isEdit = !!options.categoryName;
+  const overlay = document.createElement('div');
+  overlay.className = 'modal-overlay';
+  overlay.innerHTML = `
+    <div class="modal cat-manage-modal">
+      <div class="modal-header">
+        <h3>${isEdit ? '✏️ 编辑分类' : '➕ 添加分类'}</h3>
+        <button class="modal-close" id="closeCatManage">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label>分类名称</label>
+          <input type="text" id="catNameInput" class="form-input" placeholder="输入分类名称" value="${escHtml(options.categoryName || '')}" maxlength="10">
+        </div>
+        <div class="form-group">
+          <label>图标 Emoji</label>
+          <div class="emoji-input-row">
+            <input type="text" id="catEmojiInput" class="form-input" placeholder="📌" value="${options.categoryEmoji || ''}" maxlength="4">
+            <div class="emoji-presets">
+              <span class="emoji-preset" data-emoji="🍚">🍚</span>
+              <span class="emoji-preset" data-emoji="🧋">🧋</span>
+              <span class="emoji-preset" data-emoji="🎮">🎮</span>
+              <span class="emoji-preset" data-emoji="🚌">🚌</span>
+              <span class="emoji-preset" data-emoji="🏠">🏠</span>
+              <span class="emoji-preset" data-emoji="📚">📚</span>
+              <span class="emoji-preset" data-emoji="📌">📌</span>
+              <span class="emoji-preset" data-emoji="💊">💊</span>
+              <span class="emoji-preset" data-emoji="👗">👗</span>
+              <span class="emoji-preset" data-emoji="🐱">🐱</span>
+              <span class="emoji-preset" data-emoji="🎁">🎁</span>
+              <span class="emoji-preset" data-emoji="💻">💻</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:16px;">
+          ${isEdit ? '<button class="btn btn-danger" id="catDeleteBtn" style="margin-right:auto;">🗑 删除</button>' : ''}
+          <button class="btn btn-outline" id="catCancelBtn" style="${isEdit ? '' : 'margin-left:auto;'}">取消</button>
+          <button class="btn btn-primary" id="catSaveBtn">保存</button>
+        </div>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  setTimeout(() => overlay.querySelector('.modal').classList.add('show'), 10);
+
+  const close = () => overlay.remove();
+  overlay.querySelector('#closeCatManage').onclick = close;
+  overlay.querySelector('#catCancelBtn').onclick = close;
+  overlay.onclick = e => { if (e.target === overlay) close(); };
+
+  // emoji 预设点击
+  overlay.querySelectorAll('.emoji-preset').forEach(el => {
+    el.addEventListener('click', () => {
+      overlay.querySelector('#catEmojiInput').value = el.dataset.emoji;
+    });
+  });
+
+  overlay.querySelector('#catSaveBtn').onclick = () => {
+    const name = overlay.querySelector('#catNameInput').value.trim();
+    const emoji = overlay.querySelector('#catEmojiInput').value.trim() || '📌';
+    if (!name) { showToast('请输入分类名称', 'warning'); return; }
+    close();
+    onSave({ name, emoji });
+  };
+
+  if (isEdit && onDelete) {
+    overlay.querySelector('#catDeleteBtn').onclick = async () => {
+      if (await showConfirm('删除后其子分类也会被删除，是否继续？')) {
+        close();
+        onDelete();
+      }
+    };
+  }
+}
+
+/**
  * 显示添加记录弹窗
  * @param {string} defaultType - 默认类型 'expense' | 'income'
  */
@@ -524,18 +608,33 @@ function showAddRecordModal(defaultType = 'expense') {
   overlay.id = 'addRecordModal';
   const today = new Date().toISOString().split('T')[0];
 
-  // 使用 main.js 的 CATEGORY_OPTIONS
-  const cats = typeof CATEGORY_OPTIONS !== 'undefined' ? CATEGORY_OPTIONS.filter(c => c !== '其他') : ['三餐','加餐','娱乐','出行','生活缴费'];
+  // 构建分类 chip HTML
+  const buildCategoryChips = () => {
+    const cats = getCategories().filter(c => c.name !== '其他');
+    return cats.map(cat => `
+      <div class="category-chip-btn-wrap" data-category="${cat.name}">
+        <div class="category-chip-btn" data-category="${cat.name}">
+          <span class="chip-btn-emoji">${cat.emoji}</span>${cat.name}
+        </div>
+        <div class="cat-chip-actions">
+          <span class="cat-chip-edit" data-action="edit" title="编辑">✎</span>
+          ${cat.name !== '其他' ? `<span class="cat-chip-del" data-action="delete" title="删除">✕</span>` : ''}
+        </div>
+      </div>`).join('');
+  };
 
-  // 构建子分类选项（含自定义条目）
-  const buildSubOptions = (cat) => {
-    const subs = getSubs(cat);
-    if (cat === '其他') {
-      const customs = getCustomSubCategories();
-      return [...subs, ...customs].map(s => `<option value="${s}">${s}</option>`).join('')
-        + '<option value="__custom__">✏️ 自定义...</option>';
-    }
-    return subs.map(s => `<option value="${s}">${s}</option>`).join('');
+  // 构建子分类 chip HTML
+  const buildSubChips = (cat) => {
+    const subs = getSubCategoriesFor(cat);
+    const defaults = DEFAULT_SUBS[cat] || [];
+    if (!subs.length) return '<span style="font-size:0.72rem;color:var(--text-muted);">暂无子分类</span>';
+    return subs.map(s => {
+      const isDefault = defaults.includes(s);
+      return `<div class="sub-chip-wrap" data-sub="${s}">
+        <div class="sub-chip-btn" data-sub="${s}">${s}</div>
+        ${!isDefault ? `<span class="sub-chip-del" data-sub="${s}" title="删除">✕</span>` : ''}
+      </div>`;
+    }).join('');
   };
 
   overlay.innerHTML = `
@@ -556,18 +655,37 @@ function showAddRecordModal(defaultType = 'expense') {
 
         <!-- 一级分类 -->
         <div class="form-group" id="categoryGroup">
-          <label>一级分类</label>
-          <div class="category-grid" id="categoryGrid">
-            ${cats.map(cat => `<div class="category-chip-btn" data-category="${cat}"><span class="chip-btn-emoji">${getCategoryEmoji(cat)}</span>${cat}</div>`).join('')}
+          <div class="form-label-row">
+            <label>一级分类</label>
+            <button class="cat-add-btn" id="addCategoryBtn" title="添加分类">+ 添加分类</button>
           </div>
-          <input type="hidden" id="selectedCategory" value="三餐">
+          <div class="category-grid" id="categoryGrid">
+            ${buildCategoryChips()}
+            <div class="category-chip-btn-wrap add-new" id="addCatChip"><div class="category-chip-btn add-cat-btn">+ 添加</div></div>
+          </div>
+          <input type="hidden" id="selectedCategory" value="${getCategories().find(c => c.name !== '其他')?.name || '三餐'}">
         </div>
 
         <!-- 子分类 -->
         <div class="form-group" id="subCategoryGroup">
-          <label>子分类</label>
-          <select id="recordSubCategory" class="form-select">${buildSubOptions('三餐')}</select>
-          <input type="text" id="customSubInput" class="form-input" placeholder="输入自定义子分类..." style="display:none;margin-top:6px;">
+          <div class="form-label-row">
+            <label>子分类</label>
+            <div class="sub-label-actions">
+              <button class="sub-add-btn" id="addSubBtn" title="添加子分类">+ 添加</button>
+              <button class="sub-edit-btn" id="editSubBtn" title="编辑子分类" style="display:none;">✎ 编辑</button>
+            </div>
+          </div>
+          <div class="sub-category-grid" id="subCategoryGrid">
+            ${buildSubChips('三餐')}
+          </div>
+          <div id="subEditRow" style="display:none;margin-top:6px;">
+            <div class="sub-edit-input-row">
+              <input type="text" id="subEditInput" class="form-input" placeholder="子分类名称" maxlength="10">
+              <button class="btn btn-primary btn-sm" id="subEditSave">保存</button>
+              <button class="btn btn-outline btn-sm" id="subEditCancel">取消</button>
+            </div>
+          </div>
+          <input type="hidden" id="recordSubCategory" value="">
         </div>
 
         <div class="form-group">
@@ -582,7 +700,7 @@ function showAddRecordModal(defaultType = 'expense') {
 
   document.body.appendChild(overlay);
 
-  // 类型切换
+  // ---- 类型切换 ----
   const typeBtns = overlay.querySelectorAll('.type-btn');
   const catGroup = overlay.querySelector('#categoryGroup');
   const subGroup = overlay.querySelector('#subCategoryGroup');
@@ -596,30 +714,256 @@ function showAddRecordModal(defaultType = 'expense') {
     subGroup.style.display = isIncome ? 'none' : 'block';
   }));
 
-  // 一级分类切换 → 更新子分类
-  const chips = overlay.querySelectorAll('.category-chip-btn');
-  const subSelect = overlay.querySelector('#recordSubCategory');
-  const customInput = overlay.querySelector('#customSubInput');
+  // ---- 一级分类选择 ----
+  const categoryGrid = overlay.querySelector('#categoryGrid');
+  let selectedCategory = overlay.querySelector('#selectedCategory').value;
+  let selectedSub = '';
 
-  chips.forEach(chip => chip.addEventListener('click', () => {
-    chips.forEach(c => c.classList.remove('active')); chip.classList.add('active');
-    const cat = chip.dataset.category;
-    overlay.querySelector('#selectedCategory').value = cat;
-    subSelect.innerHTML = buildSubOptions(cat);
-    customInput.style.display = 'none';
-    subSelect.style.display = 'block';
-  }));
-  chips[0]?.classList.add('active');
+  const updateCategorySelection = (catName, initialSub) => {
+    selectedCategory = catName;
+    overlay.querySelector('#selectedCategory').value = catName;
+    selectedSub = initialSub || '';
+    overlay.querySelector('#recordSubCategory').value = selectedSub;
+    // 更新高亮
+    categoryGrid.querySelectorAll('.category-chip-btn').forEach(c => {
+      c.classList.toggle('active', c.dataset.category === catName);
+    });
+    // 更新子分类
+    refreshSubGrid(catName, initialSub);
+  };
 
-  // 子分类选择 → "自定义..."触发输入框
-  subSelect.addEventListener('change', () => {
-    if (subSelect.value === '__custom__') {
-      subSelect.style.display = 'none';
-      customInput.style.display = 'block';
-      customInput.focus();
+  // 渲染子分类区域
+  const subGrid = overlay.querySelector('#subCategoryGrid');
+  const subEditRow = overlay.querySelector('#subEditRow');
+  const subEditInput = overlay.querySelector('#subEditInput');
+  let subEditMode = null; // 'add' | 'edit' | null
+  let editingSubName = null;
+
+  const refreshSubGrid = (cat, initialSub) => {
+    subGrid.innerHTML = buildSubChips(cat);
+    bindSubChipEvents(cat);
+    // 恢复子分类选中
+    if (initialSub) {
+      setTimeout(() => {
+        subGrid.querySelectorAll('.sub-chip-btn').forEach(c => {
+          c.classList.toggle('active', c.dataset.sub === initialSub);
+        });
+      }, 30);
+    }
+  };
+
+  const bindSubChipEvents = (cat) => {
+    // 子分类选择
+    subGrid.querySelectorAll('.sub-chip-btn').forEach(chip => {
+      chip.addEventListener('click', () => {
+        subGrid.querySelectorAll('.sub-chip-btn').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        selectedSub = chip.dataset.sub;
+        overlay.querySelector('#recordSubCategory').value = selectedSub;
+      });
+    });
+    // 子分类删除
+    subGrid.querySelectorAll('.sub-chip-del').forEach(del => {
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const name = del.dataset.sub;
+        deleteSubCategory(cat, name);
+        if (selectedSub === name) { selectedSub = ''; overlay.querySelector('#recordSubCategory').value = ''; }
+        refreshSubGrid(cat);
+        showToast(`已删除「${name}」`, 'info');
+      });
+    });
+  };
+
+  // 绑定分类 chip 事件
+  const bindCatChipEvents = () => {
+    categoryGrid.querySelectorAll('.category-chip-btn').forEach(chip => {
+      chip.addEventListener('click', () => {
+        updateCategorySelection(chip.dataset.category);
+      });
+    });
+    // 编辑按钮
+    categoryGrid.querySelectorAll('.cat-chip-edit').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const wrap = btn.closest('.category-chip-btn-wrap');
+        const catName = wrap.dataset.category;
+        const cats = getCategories();
+        const cat = cats.find(c => c.name === catName);
+        showCategoryManageModal(
+          { categoryName: catName, categoryEmoji: cat ? cat.emoji : '' },
+          (result) => {
+            updateCategory(catName, result.name, result.emoji);
+            refreshCategoryGrid();
+            if (selectedCategory === catName) {
+              updateCategorySelection(result.name);
+            }
+            showToast(`分类已更新`, 'success');
+          },
+          () => {
+            if (deleteCategory(catName)) {
+              refreshCategoryGrid();
+              const firstCat = getCategories().find(c => c.name !== '其他');
+              if (firstCat) updateCategorySelection(firstCat.name);
+              showToast(`已删除「${catName}」`, 'info');
+            }
+          }
+        );
+      });
+    });
+    // 删除按钮
+    categoryGrid.querySelectorAll('.cat-chip-del').forEach(btn => {
+      btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const wrap = btn.closest('.category-chip-btn-wrap');
+        const catName = wrap.dataset.category;
+        if (await showConfirm('删除后其子分类也会被删除，是否继续？')) {
+          if (deleteCategory(catName)) {
+            refreshCategoryGrid();
+            const firstCat = getCategories().find(c => c.name !== '其他');
+            if (firstCat) updateCategorySelection(firstCat.name);
+            showToast(`已删除「${catName}」`, 'info');
+          }
+        }
+      });
+    });
+  };
+
+  const refreshCategoryGrid = () => {
+    categoryGrid.innerHTML = buildCategoryChips() + `<div class="category-chip-btn-wrap add-new" id="addCatChip"><div class="category-chip-btn add-cat-btn">+ 添加</div></div>`;
+    bindCatChipEvents();
+    bindAddCatBtn();
+    // 恢复选中状态
+    const stillExists = getCategories().find(c => c.name === selectedCategory && c.name !== '其他');
+    if (!stillExists) {
+      const firstCat = getCategories().find(c => c.name !== '其他');
+      if (firstCat) updateCategorySelection(firstCat.name);
+    } else {
+      categoryGrid.querySelectorAll('.category-chip-btn').forEach(c => {
+        c.classList.toggle('active', c.dataset.category === selectedCategory);
+      });
+    }
+  };
+
+  const bindAddCatBtn = () => {
+    const addBtn = overlay.querySelector('#addCatChip');
+    if (addBtn) {
+      addBtn.addEventListener('click', () => {
+        showCategoryManageModal({}, (result) => {
+          if (addCategory(result.name, result.emoji)) {
+            refreshCategoryGrid();
+            updateCategorySelection(result.name);
+            showToast(`已添加「${result.name}」`, 'success');
+          } else {
+            showToast('分类名已存在或无效', 'warning');
+          }
+        });
+      });
+    }
+  };
+
+  // 初始绑定
+  bindCatChipEvents();
+  bindAddCatBtn();
+  bindSubChipEvents('三餐');
+  // 初始选中第一个非"其他"分类
+  const firstCat = getCategories().find(c => c.name !== '其他');
+  if (firstCat) {
+    updateCategorySelection(firstCat.name);
+    categoryGrid.querySelectorAll('.category-chip-btn').forEach(c => {
+      if (c.dataset.category === firstCat.name) c.classList.add('active');
+    });
+  }
+
+  // ---- 添加分类按钮（label 行） ----
+  overlay.querySelector('#addCategoryBtn').addEventListener('click', () => {
+    showCategoryManageModal({}, (result) => {
+      if (addCategory(result.name, result.emoji)) {
+        refreshCategoryGrid();
+        updateCategorySelection(result.name);
+        showToast(`已添加「${result.name}」`, 'success');
+      } else {
+        showToast('分类名已存在或无效', 'warning');
+      }
+    });
+  });
+
+  // ---- 子分类管理 ----
+  overlay.querySelector('#addSubBtn').addEventListener('click', () => {
+    subEditMode = 'add';
+    editingSubName = null;
+    subEditInput.value = '';
+    subEditInput.placeholder = '输入新子分类名称';
+    subEditRow.style.display = 'block';
+    overlay.querySelector('#editSubBtn').style.display = 'none';
+    subEditInput.focus();
+  });
+
+  overlay.querySelector('#editSubBtn').addEventListener('click', () => {
+    if (!selectedSub) { showToast('请先选择一个子分类', 'warning'); return; }
+    const defaults = DEFAULT_SUBS[selectedCategory] || [];
+    if (defaults.includes(selectedSub)) {
+      showToast('默认子分类不可编辑', 'warning');
+      return;
+    }
+    subEditMode = 'edit';
+    editingSubName = selectedSub;
+    subEditInput.value = selectedSub;
+    subEditInput.placeholder = '修改子分类名称';
+    subEditRow.style.display = 'block';
+    subEditInput.focus();
+  });
+
+  overlay.querySelector('#subEditSave').addEventListener('click', () => {
+    const val = subEditInput.value.trim();
+    if (!val) { showToast('请输入名称', 'warning'); return; }
+    if (subEditMode === 'add') {
+      if (addSubCategory(selectedCategory, val)) {
+        refreshSubGrid(selectedCategory);
+        showToast(`已添加「${val}」`, 'success');
+      } else {
+        showToast('子分类已存在', 'warning');
+      }
+    } else if (subEditMode === 'edit' && editingSubName) {
+      if (updateSubCategory(selectedCategory, editingSubName, val)) {
+        if (selectedSub === editingSubName) {
+          selectedSub = val;
+          overlay.querySelector('#recordSubCategory').value = val;
+        }
+        refreshSubGrid(selectedCategory);
+        showToast(`已更新「${val}」`, 'success');
+      } else {
+        showToast('更新失败', 'error');
+      }
+    }
+    subEditRow.style.display = 'none';
+    overlay.querySelector('#editSubBtn').style.display = 'none';
+    subEditMode = null;
+    editingSubName = null;
+  });
+
+  overlay.querySelector('#subEditCancel').addEventListener('click', () => {
+    subEditRow.style.display = 'none';
+    overlay.querySelector('#editSubBtn').style.display = 'none';
+    subEditMode = null;
+    editingSubName = null;
+  });
+
+  // 当选择子分类时显示编辑按钮
+  subGrid.addEventListener('click', (e) => {
+    const chip = e.target.closest('.sub-chip-btn');
+    if (chip) {
+      const defaults = DEFAULT_SUBS[selectedCategory] || [];
+      const editBtn = overlay.querySelector('#editSubBtn');
+      if (!defaults.includes(chip.dataset.sub)) {
+        editBtn.style.display = 'inline-flex';
+      } else {
+        editBtn.style.display = 'none';
+      }
     }
   });
 
+  // ---- 关闭 / 保存 ----
   overlay.querySelector('#closeAddRecord').onclick = () => overlay.remove();
   overlay.onclick = e => { if (e.target === overlay) overlay.remove(); };
 
@@ -627,23 +971,18 @@ function showAddRecordModal(defaultType = 'expense') {
     const amount = parseFloat(overlay.querySelector('#recordAmount').value);
     const note = overlay.querySelector('#recordNote').value.trim();
     const date = overlay.querySelector('#recordDate').value;
-    const category = overlay.querySelector('#selectedCategory')?.value || '其他';
-    let sub = subSelect.value === '__custom__' ? customInput.value.trim() : (subSelect.value || '');
+    const category = currentType === 'income' ? '收入' : selectedCategory;
+    const sub = currentType === 'income' ? '' : selectedSub;
 
     if (isNaN(amount) || amount <= 0) { showToast('请输入有效金额', 'error'); return; }
 
-    // 保存自定义子分类
-    if (category === '其他' && sub && subSelect.value === '__custom__') {
-      saveCustomSubCategory(sub);
-    }
-
-    addRecord({ type: currentType, category: currentType === 'income' ? '收入' : category, subCategory: currentType === 'income' ? '' : sub, amount, note, date });
+    addRecord({ type: currentType, category, subCategory: sub, amount, note, date });
     overlay.remove();
     showToast('记录添加成功！', 'success');
     refreshAll();
   };
 
-  // AI 备注识别
+  // ---- AI 备注识别 ----
   window.handleNoteInput = function(value) {
     if (!value || value.trim().length < 2) {
       const s = overlay.querySelector('#aiSuggestion'); if (s) s.style.display = 'none';
@@ -651,13 +990,7 @@ function showAddRecordModal(defaultType = 'expense') {
     }
     const result = autoCategorize(value);
     if (result.confidence > 0) {
-      const chips = overlay.querySelectorAll('.category-chip-btn');
-      chips.forEach(c => { c.classList.remove('active'); if (c.dataset.category === result.category) c.classList.add('active'); });
-      overlay.querySelector('#selectedCategory').value = result.category;
-      subSelect.innerHTML = buildSubOptions(result.category);
-      if (result.subCategory) {
-        for (const opt of subSelect.options) { if (opt.value === result.subCategory) { opt.selected = true; break; } }
-      }
+      updateCategorySelection(result.category, result.subCategory || '');
       const s = overlay.querySelector('#aiSuggestion');
       if (s) { s.style.display = 'block'; s.innerHTML = `🤖 AI 识别：<strong>${result.category} / ${result.subCategory || '未指定'}</strong>（${(result.confidence*100).toFixed(0)}%）`; }
     }
