@@ -166,13 +166,133 @@
     </svg>
   </button>
 
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" id="mobileNav">
+    <div class="mobile-nav-inner">
+      <button class="mobile-nav-item active" data-nav="records" onclick="scrollToSection('col-left')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/>
+          <rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+        </svg>
+        <span>记录</span>
+      </button>
+      <button class="mobile-nav-item" data-nav="stats" onclick="scrollToSection('col-right')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M18 20V10M12 20V4M6 20v-6"/>
+        </svg>
+        <span>统计</span>
+      </button>
+      <button class="mobile-nav-item" data-nav="add" onclick="showAddRecordModal('expense')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/>
+        </svg>
+        <span>记账</span>
+      </button>
+      <button class="mobile-nav-item" data-nav="ai" onclick="scrollToSection('ai-card')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2a4 4 0 014 4c0 1.1-.4 2.1-1.2 2.8l2.7 2.7M12 2a4 4 0 00-4 4c0 1.1.4 2.1 1.2 2.8l-2.7 2.7"/>
+          <circle cx="12" cy="12" r="2"/>
+        </svg>
+        <span>AI</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- Onboarding Guide (first visit) -->
+  <div class="onboarding-overlay" id="onboardingOverlay" style="display:none;">
+    <div class="onboarding-card">
+      <div style="font-size:2.5rem;margin-bottom:8px;">🌟</div>
+      <h2 style="font-size:1.2rem;font-weight:700;color:var(--text);">欢迎使用 StarLedger</h2>
+      <p style="font-size:0.8rem;color:var(--text-muted);margin-top:6px;">AI 智能记账，让每一笔消费都清晰可见</p>
+      <div class="onboarding-steps">
+        <div class="onboarding-step">
+          <div class="onboarding-step-icon">📷</div>
+          <div>
+            <div class="onboarding-step-title">上传截图</div>
+            <div class="onboarding-step-desc">支持微信 / 支付宝截图，AI 自动识别账单</div>
+          </div>
+        </div>
+        <div class="onboarding-step">
+          <div class="onboarding-step-icon">📊</div>
+          <div>
+            <div class="onboarding-step-title">自动分析</div>
+            <div class="onboarding-step-desc">分类分布、趋势图表一目了然</div>
+          </div>
+        </div>
+        <div class="onboarding-step">
+          <div class="onboarding-step-icon">🤖</div>
+          <div>
+            <div class="onboarding-step-title">AI 建议</div>
+            <div class="onboarding-step-desc">智能预算提醒与消费习惯分析</div>
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-block" onclick="dismissOnboarding()" style="margin-top:8px;">
+        开始使用
+      </button>
+      <p style="font-size:0.68rem;color:var(--text-muted);margin-top:10px;">
+        按 <kbd style="background:rgba(255,255,255,0.06);padding:1px 6px;border-radius:4px;">Ctrl+K</kbd> 快速搜索
+      </p>
+    </div>
+  </div>
+
+  <!-- ================================================================
+       Stat Detail Drawer
+       ================================================================ -->
+  <div class="drawer-overlay" id="drawerOverlay" style="display:none;">
+    <div class="drawer" id="statDrawer">
+      <!-- Drawer Handle (mobile) -->
+      <div class="drawer-handle"><div class="drawer-handle-bar"></div></div>
+
+      <!-- Drawer Header -->
+      <div class="drawer-header">
+        <div class="drawer-title-row">
+          <h2 class="drawer-title" id="drawerTitle">统计详情</h2>
+          <span class="drawer-period-badge" id="drawerPeriodBadge"></span>
+        </div>
+        <button class="drawer-close" onclick="closeDrawer()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Period Navigator -->
+      <div class="drawer-nav" id="drawerWeekNav" style="display:none;">
+        <button class="drawer-nav-btn" onclick="navigatePeriod(-1)">‹ 上周</button>
+        <span class="drawer-nav-label" id="drawerNavLabel">本周</span>
+        <button class="drawer-nav-btn" onclick="navigatePeriod(1)">下周 ›</button>
+      </div>
+      <div class="drawer-nav" id="drawerMonthNav" style="display:none;">
+        <button class="drawer-nav-btn" onclick="navigatePeriod(-1)">‹ 上月</button>
+        <span class="drawer-nav-label" id="drawerMonthNavLabel">本月</span>
+        <button class="drawer-nav-btn" onclick="navigatePeriod(1)">下月 ›</button>
+      </div>
+
+      <!-- Overview Cards -->
+      <div class="drawer-overview" id="drawerOverview"></div>
+
+      <!-- Tab Bar -->
+      <div class="drawer-tabs" id="drawerTabs">
+        <button class="drawer-tab active" data-drawer-tab="category" onclick="switchDrawerTab('category')">📋 分类统计</button>
+        <button class="drawer-tab" data-drawer-tab="trend" onclick="switchDrawerTab('trend')">📈 趋势分析</button>
+        <button class="drawer-tab" data-drawer-tab="ai" onclick="switchDrawerTab('ai')">🤖 AI 分析</button>
+        <button class="drawer-tab" data-drawer-tab="budget" onclick="switchDrawerTab('budget')">💰 预算</button>
+      </div>
+
+      <!-- Drawer Body -->
+      <div class="drawer-body" id="drawerBody"></div>
+    </div>
+  </div>
+
   <script src="js/particles.js"></script>
+  <script src="js/dateUtils.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/statistics.js"></script>
   <script src="js/ai.js"></script>
   <script src="js/charts.js"></script>
   <script src="js/ocr.js"></script>
   <script src="js/bills.js"></script>
   <script src="js/ui.js"></script>
+  <script src="js/drawer.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

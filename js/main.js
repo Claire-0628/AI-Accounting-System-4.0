@@ -17,16 +17,33 @@ let currentBillTab = 'daily';
 // ============================================================
 document.addEventListener('DOMContentLoaded', () => {
   startStarfield('starfieldCanvas');
+  bindStatCardClicks();
   refreshAll();
   switchBillTab('daily');
   initOCREvents();
+  checkOnboarding();
 
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); document.getElementById('searchInput')?.focus(); }
-    if (e.key === 'Escape') closeAllDropdowns();
+    if (e.key === 'Escape') { closeAllDropdowns(); closeDrawer(); }
   });
   document.addEventListener('click', e => { if (!e.target.closest('.ocr-category-chip')) closeAllDropdowns(); });
 });
+
+// ============================================================
+// Stat Card Click → Drawer
+// ============================================================
+function bindStatCardClicks() {
+  const weekExpenseCard = document.querySelector('.stat-card:nth-child(1)');
+  const weekIncomeCard = document.querySelector('.stat-card:nth-child(2)');
+  const monthExpenseCard = document.querySelector('.stat-card:nth-child(3)');
+  const monthIncomeCard = document.querySelector('.stat-card:nth-child(4)');
+
+  if (weekExpenseCard) { weekExpenseCard.style.cursor = 'pointer'; weekExpenseCard.onclick = () => openDrawer('week', 'expense'); }
+  if (weekIncomeCard) { weekIncomeCard.style.cursor = 'pointer'; weekIncomeCard.onclick = () => openDrawer('week', 'income'); }
+  if (monthExpenseCard) { monthExpenseCard.style.cursor = 'pointer'; monthExpenseCard.onclick = () => openDrawer('month', 'expense'); }
+  if (monthIncomeCard) { monthIncomeCard.style.cursor = 'pointer'; monthIncomeCard.onclick = () => openDrawer('month', 'income'); }
+}
 
 function closeAllDropdowns() { document.querySelectorAll('.ocr-category-dropdown').forEach(d => d.remove()); }
 
@@ -296,6 +313,71 @@ function renderBillTab(tab) {
     ${suggestionsHtml}
   `;
   container.classList.add('active');
+}
+
+// ============================================================
+// Mobile Navigation
+// ============================================================
+function scrollToSection(sectionId) {
+  const el = document.getElementById(sectionId);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  // Update active nav item
+  document.querySelectorAll('.mobile-nav-item').forEach(item => {
+    item.classList.toggle('active', item.dataset.nav ===
+      (sectionId === 'col-left' ? 'records' : sectionId === 'col-right' ? 'stats' : 'ai'));
+  });
+}
+
+// Intersection Observer for mobile nav active state
+if ('IntersectionObserver' in window) {
+  const navObserver = new IntersectionObserver((entries) => {
+    entries.forEach(entry => {
+      if (entry.isIntersecting) {
+        const id = entry.target.id || entry.target.closest('[id]')?.id;
+        document.querySelectorAll('.mobile-nav-item').forEach(item => {
+          if (id === 'recordsList' || id === 'records-card' || id === 'col-left') {
+            item.classList.toggle('active', item.dataset.nav === 'records');
+          } else if (id === 'col-right' || id === 'stats-grid' || entry.target.closest('.col-right')) {
+            item.classList.toggle('active', item.dataset.nav === 'stats');
+          } else if (id === 'aiTipsContainer' || id === 'ai-card') {
+            item.classList.toggle('active', item.dataset.nav === 'ai');
+          }
+        });
+      }
+    });
+  }, { threshold: 0.3 });
+
+  setTimeout(() => {
+    const colLeft = document.querySelector('.col-left');
+    const colRight = document.querySelector('.col-right');
+    if (colLeft) navObserver.observe(colLeft);
+    if (colRight) navObserver.observe(colRight);
+  }, 500);
+}
+
+// ============================================================
+// Onboarding
+// ============================================================
+function checkOnboarding() {
+  const onboarded = localStorage.getItem('starledger_onboarded');
+  if (!onboarded) {
+    setTimeout(() => {
+      const overlay = document.getElementById('onboardingOverlay');
+      if (overlay) overlay.style.display = 'flex';
+    }, 600);
+  }
+}
+
+function dismissOnboarding() {
+  localStorage.setItem('starledger_onboarded', '1');
+  const overlay = document.getElementById('onboardingOverlay');
+  if (overlay) {
+    overlay.style.opacity = '0';
+    overlay.style.transition = 'opacity 0.3s ease';
+    setTimeout(() => overlay.remove(), 300);
+  }
 }
 
 // ============================================================

@@ -137,11 +137,11 @@ function renderRecordList(records, containerId) {
 
     html += `
       <div class="date-group">
-        <div class="date-header">
-          <span class="date-label">${formatDate(date)}</span>
-          <span class="date-summary">
-            ${dayExpense > 0 ? `<span class="expense">支出 ¥${dayExpense.toFixed(2)}</span>` : ''}
-            ${dayIncome > 0 ? `<span class="income">收入 ¥${dayIncome.toFixed(2)}</span>` : ''}
+        <div class="date-group-header">
+          <span class="date-group-label">${formatDate(date)}</span>
+          <span class="date-group-summary">
+            ${dayExpense > 0 ? `<span style="color:var(--expense)">支出 ¥${dayExpense.toFixed(2)}</span>` : ''}
+            ${dayIncome > 0 ? `<span style="color:var(--income)">收入 ¥${dayIncome.toFixed(2)}</span>` : ''}
           </span>
         </div>
         ${items.map(renderRecordCard).join('')}
@@ -402,7 +402,43 @@ function renderAIPanel(habits) {
 }
 
 /**
- * 更新首页统计数据
+ * 数字滚动动画 — countUp
+ * @param {HTMLElement} el - 目标元素
+ * @param {number} target - 目标数值
+ * @param {string} prefix - 前缀（如 '¥'）
+ * @param {number} duration - 动画时长 ms
+ */
+function countUp(el, target, prefix, duration) {
+  if (!el) return;
+  const currentText = el.textContent.replace(/[^0-9.-]/g, '');
+  const start = parseFloat(currentText) || 0;
+  if (Math.abs(start - target) < 0.01) {
+    el.textContent = prefix + target.toFixed(2);
+    return;
+  }
+  const startTime = performance.now();
+  const diff = target - start;
+
+  // pop 动画
+  el.classList.add('updating');
+  setTimeout(() => el.classList.remove('updating'), 400);
+
+  function step(now) {
+    const elapsed = now - startTime;
+    const progress = Math.min(elapsed / duration, 1);
+    // ease-out-expo
+    const eased = progress >= 1 ? 1 : 1 - Math.pow(1 - progress, 3);
+    const current = start + diff * eased;
+    el.textContent = prefix + current.toFixed(2);
+    if (progress < 1) {
+      requestAnimationFrame(step);
+    }
+  }
+  requestAnimationFrame(step);
+}
+
+/**
+ * 更新首页统计数据（含数字滚动动画）
  */
 function updateDashboardStats() {
   const monthExpense = getMonthExpense();
@@ -410,15 +446,10 @@ function updateDashboardStats() {
   const weekExpense = getWeekExpense();
   const weekIncome = getWeekIncome();
 
-  const weekExpenseEl = document.getElementById('weekExpense');
-  const weekIncomeEl = document.getElementById('weekIncome');
-  const monthExpenseEl = document.getElementById('monthExpense');
-  const monthIncomeEl = document.getElementById('monthIncome');
-
-  if (weekExpenseEl) weekExpenseEl.textContent = '¥' + weekExpense.toFixed(2);
-  if (weekIncomeEl) weekIncomeEl.textContent = '¥' + weekIncome.toFixed(2);
-  if (monthExpenseEl) monthExpenseEl.textContent = '¥' + monthExpense.toFixed(2);
-  if (monthIncomeEl) monthIncomeEl.textContent = '¥' + monthIncome.toFixed(2);
+  countUp(document.getElementById('weekExpense'), weekExpense, '¥', 600);
+  countUp(document.getElementById('weekIncome'), weekIncome, '¥', 600);
+  countUp(document.getElementById('monthExpense'), monthExpense, '¥', 600);
+  countUp(document.getElementById('monthIncome'), monthIncome, '¥', 600);
 
   updateBudgetProgress(monthExpense);
 }

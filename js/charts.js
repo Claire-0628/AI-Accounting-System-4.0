@@ -7,16 +7,42 @@
 let categoryChart = null;
 let trendChart = null;
 
-// 图表配色方案
+// ============================================================
+// Chart.js 全局默认配置 — 匹配暗色主题
+// ============================================================
+if (typeof Chart !== 'undefined') {
+  Chart.defaults.color = '#8b8b9e';
+  Chart.defaults.borderColor = 'rgba(255, 255, 255, 0.06)';
+  Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+  Chart.defaults.font.size = 11;
+  Chart.defaults.plugins.tooltip.backgroundColor = 'rgba(22, 22, 35, 0.95)';
+  Chart.defaults.plugins.tooltip.titleColor = '#e4e4ec';
+  Chart.defaults.plugins.tooltip.bodyColor = '#8b8b9e';
+  Chart.defaults.plugins.tooltip.borderColor = 'rgba(99, 102, 241, 0.35)';
+  Chart.defaults.plugins.tooltip.borderWidth = 1;
+  Chart.defaults.plugins.tooltip.padding = 12;
+  Chart.defaults.plugins.tooltip.cornerRadius = 8;
+  Chart.defaults.plugins.tooltip.displayColors = true;
+  Chart.defaults.plugins.tooltip.boxPadding = 4;
+  Chart.defaults.plugins.legend.labels.usePointStyle = true;
+  Chart.defaults.plugins.legend.labels.padding = 16;
+  Chart.defaults.plugins.legend.labels.color = '#8b8b9e';
+  Chart.defaults.plugins.legend.labels.font = { size: 11 };
+  // 全局 scale 配置
+  Chart.defaults.scales.linear = Chart.defaults.scales.linear || {};
+  Chart.defaults.scales.category = Chart.defaults.scales.category || {};
+}
+
+// 图表配色方案 — 升级调色盘
 const CHART_COLORS = [
-  '#FF6384', '#36A2EB', '#FFCE56', '#4BC0C0',
-  '#9966FF', '#FF9F40', '#C9CBCF', '#7BC67E'
+  '#6366f1', '#8b5cf6', '#34d399', '#f59e0b',
+  '#ec4899', '#06b6d4', '#f87171', '#a78bfa'
 ];
 
 const CHART_COLORS_ALPHA = [
-  'rgba(255,99,132,0.7)', 'rgba(54,162,235,0.7)', 'rgba(255,206,86,0.7)',
-  'rgba(75,192,192,0.7)', 'rgba(153,102,255,0.7)', 'rgba(255,159,64,0.7)',
-  'rgba(201,203,207,0.7)', 'rgba(123,198,126,0.7)'
+  'rgba(99,102,241,0.7)', 'rgba(139,92,246,0.7)', 'rgba(52,211,153,0.7)',
+  'rgba(245,158,11,0.7)', 'rgba(236,72,153,0.7)', 'rgba(6,182,212,0.7)',
+  'rgba(248,113,113,0.7)', 'rgba(167,139,250,0.7)'
 ];
 
 /**
@@ -58,20 +84,37 @@ function renderCategoryPieChart(canvasId, categoryData) {
       datasets: [{
         data: values,
         backgroundColor: CHART_COLORS_ALPHA.slice(0, labels.length),
-        borderColor: CHART_COLORS.slice(0, labels.length),
-        borderWidth: 2
+        borderColor: 'rgba(22, 22, 30, 0.9)',
+        borderWidth: 3,
+        hoverBorderColor: CHART_COLORS.slice(0, labels.length),
+        hoverBorderWidth: 3
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      cutout: '62%',
       plugins: {
         legend: {
           position: 'bottom',
           labels: {
             padding: 16,
             usePointStyle: true,
-            font: { size: 12 }
+            pointStyleWidth: 8,
+            font: { size: 11 },
+            generateLabels: function(chart) {
+              const data = chart.data;
+              return data.labels.map((label, i) => ({
+                text: label,
+                fillStyle: CHART_COLORS[i % CHART_COLORS.length],
+                strokeStyle: CHART_COLORS[i % CHART_COLORS.length],
+                lineWidth: 0,
+                hidden: false,
+                index: i,
+                pointStyle: 'circle',
+                rotation: 0
+              }));
+            }
           }
         },
         tooltip: {
@@ -120,20 +163,24 @@ function renderDailyTrendChart(canvasId, dailyData) {
       datasets: [{
         label: '每日支出',
         data: values,
-        borderColor: '#FF6384',
-        backgroundColor: 'rgba(255,99,132,0.1)',
+        borderColor: '#f87171',
+        backgroundColor: 'rgba(248,113,113,0.08)',
         fill: true,
         tension: 0.4,
         pointRadius: 4,
-        pointBackgroundColor: '#FF6384',
-        pointBorderColor: '#fff',
+        pointBackgroundColor: '#f87171',
+        pointBorderColor: 'rgba(22,22,30,0.9)',
         pointBorderWidth: 2,
-        pointHoverRadius: 7
+        pointHoverRadius: 7,
+        pointHoverBackgroundColor: '#f87171',
+        pointHoverBorderColor: '#fff',
+        pointHoverBorderWidth: 2
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { intersect: false, mode: 'index' },
       plugins: {
         legend: { display: false },
         tooltip: {
@@ -147,15 +194,17 @@ function renderDailyTrendChart(canvasId, dailyData) {
       scales: {
         y: {
           beginAtZero: true,
+          grid: { color: 'rgba(255,255,255,0.04)' },
           ticks: {
-            callback: function(value) {
-              return '¥' + value;
-            }
+            color: '#6b7394',
+            callback: function(value) { return '¥' + value; }
           }
         },
         x: {
+          grid: { display: false },
           ticks: {
             maxTicksLimit: 10,
+            color: '#6b7394',
             font: { size: 10 }
           }
         }

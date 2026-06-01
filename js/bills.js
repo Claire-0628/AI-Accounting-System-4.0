@@ -11,37 +11,12 @@
  */
 
 // ============================================================
-// 工具函数
+// 工具函数 — 全部委托给 dateUtils.js
 // ============================================================
+// todayStr, thisMondayStr, thisMonthFirstStr, lastMonthStr
+// 由 dateUtils.js 统一定义，bills.js 不再重复定义。
+// 这些兼容别名确保 bills.js 内部调用无缝对接。
 
-/** 获取今天的日期字符串 YYYY-MM-DD */
-function todayStr() {
-  return new Date().toISOString().split('T')[0];
-}
-
-/** 获取本周一的日期字符串 */
-function thisMondayStr() {
-  const now = new Date();
-  const day = now.getDay();
-  const offset = day === 0 ? -6 : 1 - day;
-  const mon = new Date(now);
-  mon.setDate(now.getDate() + offset);
-  return mon.toISOString().split('T')[0];
-}
-
-/** 获取本月第一天的日期字符串 */
-function thisMonthFirstStr() {
-  return new Date().toISOString().substring(0, 7) + '-01';
-}
-
-/** 获取上月字符串 YYYY-MM */
-function lastMonthStr() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth(); // 0-based, so 0=Jan means last month is Dec of prev year
-  if (m === 0) return `${y - 1}-12`;
-  return `${y}-${String(m).padStart(2, '0')}`;
-}
 
 // ============================================================
 // 1. 每日账单
