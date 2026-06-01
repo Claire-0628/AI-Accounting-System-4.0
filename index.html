@@ -48,6 +48,12 @@
         上传截图
       </button>
       <button class="btn btn-outline btn-sm" onclick="showAddRecordModal('expense')">+ 记一笔</button>
+      <button class="btn btn-outline btn-sm export-header-btn" onclick="showExportModal()" title="导出报表">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>
+        </svg>
+        导出
+      </button>
     </div>
   </header>
 
@@ -82,6 +88,8 @@
             <button class="bill-tab" data-tab="monthly" onclick="switchBillTab('monthly')">月</button>
           </div>
         </div>
+        <!-- 标签筛选栏 -->
+        <div class="tag-filter-bar" id="tagFilterBar" style="display:none;"></div>
         <!-- 账单分析摘要 -->
         <div class="bill-summary" id="billContent"></div>
         <!-- 记录列表 -->
@@ -131,6 +139,20 @@
       <div class="card chart-card">
         <div class="card-header"><h2>月度对比</h2></div>
         <div class="chart-wrap"><canvas id="monthlyCompareChart"></canvas></div>
+      </div>
+
+      <!-- Historical Period Comparison -->
+      <div class="card comparison-card" id="comparisonSection">
+        <div class="card-header">
+          <h2>周期对比</h2>
+          <div class="comparison-toggle">
+            <button class="bill-tab active" data-comp="weekly" onclick="switchComparisonMode('weekly')">周</button>
+            <button class="bill-tab" data-comp="monthly" onclick="switchComparisonMode('monthly')">月</button>
+          </div>
+        </div>
+        <div class="comparison-body" id="comparisonBody">
+          <div class="comparison-placeholder">加载对比数据...</div>
+        </div>
       </div>
 
       <!-- AI 分析 -->
@@ -197,6 +219,11 @@
       </button>
     </div>
   </nav>
+
+  <!-- Period Detail Modal -->
+  <div class="modal-overlay period-detail-overlay" id="periodDetailOverlay" style="display:none;">
+    <div class="modal period-detail-modal" id="periodDetailModal"></div>
+  </div>
 
   <!-- Onboarding Guide (first visit) -->
   <div class="onboarding-overlay" id="onboardingOverlay" style="display:none;">
@@ -291,6 +318,9 @@
   <script src="js/charts.js"></script>
   <script src="js/ocr.js"></script>
   <script src="js/bills.js"></script>
+  <script src="js/tagSearch.js"></script>
+  <script src="js/historicalComparison.js"></script>
+  <script src="js/exportReports.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/drawer.js"></script>
   <script src="js/main.js"></script>

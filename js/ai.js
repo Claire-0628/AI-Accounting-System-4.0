@@ -510,3 +510,297 @@ function generateMonthlyReport(monthStr) {
 
   return { month, totalExpense, totalIncome, balance, savingsRate, budget, budgetUsage, categoryBreakdown:breakdown, transactionCount:expenses.length, incomeCount:incomes.length, grade, gradeEmoji:ge, gradeComment:gc, habits };
 }
+
+// ============================================================
+// Enhanced AI Analysis
+// ============================================================
+
+/**
+ * 根据周期对比数据生成 AI 分析
+ * @param {Object} comparisonData - 来自 getComparisonAnalysis()
+ * @returns {{ summary: string, insights: Array, warnings: Array, suggestions: Array }}
+ */
+function analyzePeriodComparison(comparisonData) {
+  const { changes } = comparisonData.comparison;
+  const periodLabel = comparisonData.periodLabel;
+  const insights = [];
+  const warnings = [];
+  const suggestions = [];
+
+  // 总体趋势
+  if (changes.expensePct < -5) {
+    insights.push({ icon: '📉', text: `本${periodLabel}支出下降 ${Math.abs(changes.expensePct).toFixed(1)}%，消费控制在改善`, type: 'good' });
+  } else if (changes.expensePct > 10) {
+    warnings.push({ icon: '📈', text: `本${periodLabel}支出增长 ${changes.expensePct.toFixed(1)}%，注意控制消费节奏`, type: 'warning' });
+  }
+
+  if (changes.incomePct > 5) {
+    insights.push({ icon: '💰', text: `本${periodLabel}收入增长 ${changes.incomePct.toFixed(1)}%，财务状况改善`, type: 'good' });
+  } else if (changes.incomePct < -10) {
+    warnings.push({ icon: '⚠️', text: `本${periodLabel}收入下降 ${Math.abs(changes.incomePct).toFixed(1)}%，请关注收入来源`, type: 'warning' });
+  }
+
+  // 分类变化分析
+  if (comparisonData.growingCategories.length > 0) {
+    const topGrow = comparisonData.growingCategories[0];
+    insights.push({
+      icon: '🔺',
+      text: `「${topGrow.category}」消费增长最快（+${topGrow.changePct.toFixed(0)}%），本期 ¥${topGrow.curAmount.toFixed(2)}`,
+      type: 'info'
+    });
+  }
+
+  if (comparisonData.decliningCategories.length > 0) {
+    const topDecline = comparisonData.decliningCategories[0];
+    insights.push({
+      icon: '🔻',
+      text: `「${topDecline.category}」消费下降最多（${topDecline.changePct.toFixed(0)}%），节省 ¥${Math.abs(topDecline.changeAmt).toFixed(2)}`,
+      type: 'good'
+    });
+  }
+
+  if (comparisonData.newCategories.length > 0) {
+    insights.push({
+      icon: '🆕',
+      text: `新增消费分类：${comparisonData.newCategories.map(c => c.category).join('、')}`,
+      type: 'info'
+    });
+  }
+
+  // 建议
+  if (changes.expensePct > 15) {
+    suggestions.push({ icon: '💡', text: '支出增长较快，建议制定明确的预算计划并严格执行', type: 'tip' });
+  }
+
+  if (comparisonData.growingCategories.some(c => c.category === '娱乐' && c.changePct > 30)) {
+    suggestions.push({ icon: '🎮', text: '娱乐消费增长明显，建议设置娱乐预算上限', type: 'tip' });
+  }
+
+  // Summary
+  const summaryParts = [];
+  if (changes.expensePct > 0) {
+    summaryParts.push(`支出增长 ${changes.expensePct.toFixed(1)}%`);
+  } else if (changes.expensePct < 0) {
+    summaryParts.push(`支出下降 ${Math.abs(changes.expensePct).toFixed(1)}%`);
+  } else {
+    summaryParts.push('支出持平');
+  }
+  if (changes.incomePct > 0) {
+    summaryParts.push(`收入增长 ${changes.incomePct.toFixed(1)}%`);
+  } else if (changes.incomePct < 0) {
+    summaryParts.push(`收入下降 ${Math.abs(changes.incomePct).toFixed(1)}%`);
+  }
+
+  return {
+    summary: `本${periodLabel}${summaryParts.join('，')}。`,
+    insights,
+    warnings,
+    suggestions
+  };
+}
+
+/**
+ * 上下文感知的 AI 分析（适用于 Drawer AI Tab）
+ * @param {Object} context - { mode, stats, comparison, budget }
+ * @returns {{ summary: string, insights: Array, warnings: Array, suggestions: Array }}
+ */
+function analyzeContext(context) {
+  const { mode, stats, comparison, budget } = context;
+  const periodLabel = mode === 'week' ? '本周' : '本月';
+  const insights = [];
+  const warnings = [];
+  const suggestions = [];
+
+  if (!stats || stats.totalExpense === 0) {
+    return {
+      summary: `${periodLabel}暂无消费记录，开始记账后 AI 将自动分析。`,
+      insights: [],
+      warnings: [],
+      suggestions: [{ icon: '📝', text: '上传微信截图或手动添加一笔记录吧！', type: 'tip' }]
+    };
+  }
+
+  // Basic stats
+  const totalExpense = stats.totalExpense || 0;
+  const totalIncome = stats.totalIncome || 0;
+  const balance = totalIncome - totalExpense;
+  const count = stats.expenseCount || stats.transactionCount || 0;
+
+  insights.push({
+    icon: '📊',
+    text: `共消费 ¥${totalExpense.toFixed(2)}（${count} 笔），${mode === 'week' ? '日均 ¥' + (totalExpense / 7).toFixed(2) : '月均日支出 ¥' + (totalExpense / 30).toFixed(2)}`,
+    type: 'info'
+  });
+
+  if (balance < 0) {
+    warnings.push({
+      icon: '⚠️',
+      text: `${periodLabel}出现赤字 ¥${Math.abs(balance).toFixed(2)}，支出大于收入`,
+      type: 'danger'
+    });
+  }
+
+  // Category analysis
+  const catEntries = Object.entries(stats.categorySummary || {}).sort((a, b) => b[1].amount - a[1].amount);
+  if (catEntries.length > 0) {
+    const topCat = catEntries[0];
+    const topRatio = totalExpense > 0 ? (topCat[1].amount / totalExpense * 100) : 0;
+    insights.push({
+      icon: '🔝',
+      text: `最大支出：「${topCat[0]}」¥${topCat[1].amount.toFixed(2)}（${topRatio.toFixed(0)}%）`,
+      type: 'info'
+    });
+
+    if (topRatio > 50) {
+      warnings.push({
+        icon: '📊',
+        text: `「${topCat[0]}」占比 ${topRatio.toFixed(0)}%，消费过于集中`,
+        type: 'warning'
+      });
+    }
+  }
+
+  // Budget warnings
+  if (budget && budget.totalBudget > 0 && mode === 'month') {
+    const usage = budget.totalUsage || 0;
+    if (usage > 100) {
+      warnings.push({
+        icon: '🚨',
+        text: `已超出预算 ¥${(totalExpense - budget.totalBudget).toFixed(2)}（${usage.toFixed(0)}%）`,
+        type: 'danger'
+      });
+      suggestions.push({
+        icon: '💡',
+        text: '建议立即减少非必要开支，下月制定更合理的预算',
+        type: 'tip'
+      });
+    } else if (usage > 80) {
+      warnings.push({
+        icon: '⚡',
+        text: `预算已使用 ${usage.toFixed(0)}%，剩余 ¥${budget.totalRemaining.toFixed(2)}`,
+        type: 'warning'
+      });
+    }
+  }
+
+  // Comparison insights
+  if (comparison) {
+    const changes = comparison.changes || {};
+    if (Math.abs(changes.expensePct || 0) > 5) {
+      const dir = (changes.expensePct || 0) > 0 ? '增长' : '减少';
+      insights.push({
+        icon: (changes.expensePct || 0) > 0 ? '📈' : '📉',
+        text: `较上${periodLabel}${dir} ${Math.abs(changes.expensePct || 0).toFixed(1)}%`,
+        type: (changes.expensePct || 0) > 0 ? 'warning' : 'good'
+      });
+    }
+  }
+
+  // Food analysis
+  const foodTotal = (stats.categorySummary['三餐']?.amount || 0) + (stats.categorySummary['加餐']?.amount || 0);
+  if (totalExpense > 0 && foodTotal / totalExpense > 0.55) {
+    suggestions.push({
+      icon: '🍚',
+      text: '饮食消费占比超过55%，建议多在食堂就餐，预计每月可节省15%-20%',
+      type: 'tip'
+    });
+  }
+
+  return {
+    summary: `${periodLabel}消费 ¥${totalExpense.toFixed(2)}，${count} 笔。${balance >= 0 ? '收支平衡良好。' : '注意控制支出。'}`,
+    insights,
+    warnings,
+    suggestions
+  };
+}
+
+/**
+ * 生成省钱建议（基于分类和预算）
+ * @param {Object} categoryBreakdown - { 分类名: { amount, count } }
+ * @param {number} budget - 总预算
+ * @returns {Array<{category: string, suggestion: string, savingAmount: number}>}
+ */
+function generateSavingSuggestions(categoryBreakdown, budget) {
+  const suggestions = [];
+  const categories = Object.entries(categoryBreakdown || {})
+    .map(([name, data]) => ({ name, amount: data.amount || 0, count: data.count || 0 }))
+    .sort((a, b) => b.amount - a.amount);
+
+  categories.forEach(cat => {
+    const idealRatios = {
+      '三餐': 0.35,
+      '加餐': 0.10,
+      '娱乐': 0.15,
+      '出行': 0.10,
+      '生活缴费': 0.20,
+      '学习': 0.10
+    };
+
+    const idealRatio = idealRatios[cat.name];
+    if (idealRatio && budget > 0 && cat.amount > budget * idealRatio * 1.2) {
+      const targetAmount = budget * idealRatio;
+      const savingPotential = cat.amount - targetAmount;
+      suggestions.push({
+        category: cat.name,
+        suggestion: `「${cat.name}」超理想占比，可削减约 ¥${savingPotential.toFixed(0)}`,
+        savingAmount: savingPotential
+      });
+    }
+  });
+
+  return suggestions.sort((a, b) => b.savingAmount - a.savingAmount);
+}
+
+/**
+ * 检测消费模式
+ * @param {Array} records - 记录数组
+ * @param {number} days - 分析天数
+ * @returns {Array<{pattern: string, severity: string, suggestion: string}>}
+ */
+function detectSpendingPatterns(records, days) {
+  const patterns = [];
+  if (!records || records.length < 5) return patterns;
+
+  const expenses = records.filter(r => r.type === 'expense');
+
+  // Weekend vs weekday
+  let weSum = 0, weCount = 0, wdSum = 0, wdCount = 0;
+  expenses.forEach(r => {
+    const dow = new Date(r.date).getDay();
+    if (dow === 0 || dow === 6) { weSum += r.amount; weCount++; }
+    else { wdSum += r.amount; wdCount++; }
+  });
+
+  const weAvg = weCount > 0 ? weSum / weCount : 0;
+  const wdAvg = wdCount > 0 ? wdSum / wdCount : 0;
+
+  if (weAvg > wdAvg * 1.5 && weCount > 0) {
+    patterns.push({
+      pattern: '周末高消费',
+      severity: 'warning',
+      suggestion: `周末日均消费 ¥${weAvg.toFixed(0)}，是工作日的 ${(weAvg / wdAvg).toFixed(1)} 倍。建议提前规划周末预算。`
+    });
+  }
+
+  // Small frequent purchases
+  const smallPurchases = expenses.filter(r => r.amount < 20);
+  if (smallPurchases.length > expenses.length * 0.4) {
+    patterns.push({
+      pattern: '小额高频消费',
+      severity: 'info',
+      suggestion: `小额消费（<¥20）占总支出的 ${(smallPurchases.length / expenses.length * 100).toFixed(0)}%，积少成多。`
+    });
+  }
+
+  // Single large purchase
+  const sorted = [...expenses].sort((a, b) => b.amount - a.amount);
+  if (sorted.length > 0 && sorted[0].amount > (wdAvg + weAvg) * 3) {
+    patterns.push({
+      pattern: '大额单笔消费',
+      severity: 'warning',
+      suggestion: `最大单笔「${sorted[0].note || '未知'}」¥${sorted[0].amount.toFixed(2)}，注意大额消费的预算规划。`
+    });
+  }
+
+  return patterns;
+}

@@ -337,38 +337,66 @@ function renderTrendChart(mode) {
     chartType = 'line';
   }
 
+  // Calculate average for anomaly detection
+  const nonZero = expenseData.filter(v => v > 0);
+  const avg = nonZero.length > 0 ? nonZero.reduce((s, v) => s + v, 0) / nonZero.length : 0;
+  const threshold = avg * 2; // Anomaly = >2x average
+
+  // Point colors for anomaly highlighting
+  const pointColors = expenseData.map(v => v > threshold && threshold > 0 ? '#fbbf24' : '#f87171');
+  const pointSizes = expenseData.map(v => v > threshold && threshold > 0 ? 8 : (chartType === 'line' ? 4 : 0));
+
+  const datasets = [{
+    label: '支出',
+    data: expenseData,
+    backgroundColor: chartType === 'bar'
+      ? expenseData.map(v => v > threshold && threshold > 0 ? 'rgba(251,191,36,0.8)' : 'rgba(248,113,113,0.6)')
+      : 'rgba(248,113,113,0.15)',
+    borderColor: '#f87171',
+    borderWidth: 2,
+    borderRadius: chartType === 'bar' ? 6 : 0,
+    borderSkipped: false,
+    fill: chartType === 'line',
+    tension: 0.4,
+    pointRadius: pointSizes,
+    pointBackgroundColor: pointColors,
+    pointBorderColor: pointColors.map(c => c === '#fbbf24' ? '#f59e0b' : c),
+    pointBorderWidth: pointSizes.map(s => s > 4 ? 2 : 0)
+  }];
+
+  // Add average line for bar charts
+  if (chartType === 'bar' && avg > 0) {
+    datasets.push({
+      label: `平均值 ¥${avg.toFixed(0)}`,
+      data: Array(labels.length).fill(avg),
+      type: 'line',
+      borderColor: 'rgba(255,255,255,0.3)',
+      borderDash: [6, 4],
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: false
+    });
+  }
+
+  if (incomeData.length && incomeData.some(v => v > 0)) {
+    datasets.push({
+      label: '收入',
+      data: incomeData,
+      backgroundColor: 'rgba(52,211,153,0.15)',
+      borderColor: '#34d399',
+      borderWidth: 2,
+      borderRadius: 6,
+      borderSkipped: false,
+      fill: true,
+      tension: 0.4,
+      pointRadius: 4,
+      pointBackgroundColor: '#34d399'
+    });
+  }
+
   drawerTrendChart = new Chart(canvas, {
     type: chartType,
-    data: {
-      labels,
-      datasets: [
-        {
-          label: '支出',
-          data: expenseData,
-          backgroundColor: chartType === 'bar' ? 'rgba(248,113,113,0.6)' : 'rgba(248,113,113,0.15)',
-          borderColor: '#f87171',
-          borderWidth: 2,
-          borderRadius: chartType === 'bar' ? 6 : 0,
-          borderSkipped: false,
-          fill: chartType === 'line',
-          tension: 0.4,
-          pointRadius: chartType === 'line' ? 4 : 0,
-          pointBackgroundColor: '#f87171'
-        }
-      ].concat(incomeData.length && incomeData.some(v => v > 0) ? [{
-        label: '收入',
-        data: incomeData,
-        backgroundColor: 'rgba(52,211,153,0.15)',
-        borderColor: '#34d399',
-        borderWidth: 2,
-        borderRadius: 6,
-        borderSkipped: false,
-        fill: true,
-        tension: 0.4,
-        pointRadius: 4,
-        pointBackgroundColor: '#34d399'
-      }] : [])
-    },
+    data: { labels, datasets },
     options: {
       responsive: true,
       maintainAspectRatio: false,
@@ -379,7 +407,15 @@ function renderTrendChart(mode) {
           backgroundColor: 'rgba(18,18,32,0.96)',
           borderColor: 'rgba(99,102,241,0.3)',
           borderWidth: 1,
-          callbacks: { label: ctx => ` ¥${ctx.raw.toFixed(2)}` }
+          callbacks: {
+            label: ctx => {
+              let label = ` ¥${ctx.raw.toFixed(2)}`;
+              if (ctx.datasetIndex === 0 && ctx.raw > threshold && threshold > 0) {
+                label += ' ⚡异常高';
+              }
+              return label;
+            }
+          }
         }
       },
       scales: {
@@ -395,6 +431,43 @@ function renderTrendChart(mode) {
       }
     }
   });
+
+  // Update trend summary below the chart
+  const body = document.getElementById('drawerBody');
+  const existingSummary = body.querySelector('.drawer-trend-summary');
+  if (existingSummary) existingSummary.remove();
+
+  if (nonZero.length > 0) {
+    const maxVal = Math.max(...expenseData);
+    const minVal = Math.min(...nonZero);
+    const anomalyCount = expenseData.filter(v => v > threshold && threshold > 0).length;
+    const summaryDiv = document.createElement('div');
+    summaryDiv.className = 'drawer-trend-summary';
+    summaryDiv.innerHTML = `
+      <div class="drawer-trend-stats">
+        <div class="drawer-trend-stat">
+          <span class="drawer-trend-stat-label">最高</span>
+          <span class="drawer-trend-stat-value expense">¥${maxVal.toFixed(2)}</span>
+        </div>
+        <div class="drawer-trend-stat">
+          <span class="drawer-trend-stat-label">最低</span>
+          <span class="drawer-trend-stat-value">¥${minVal.toFixed(2)}</span>
+        </div>
+        <div class="drawer-trend-stat">
+          <span class="drawer-trend-stat-label">日均</span>
+          <span class="drawer-trend-stat-value">¥${avg.toFixed(2)}</span>
+        </div>
+        ${anomalyCount > 0 ? `
+        <div class="drawer-trend-stat">
+          <span class="drawer-trend-stat-label">异常</span>
+          <span class="drawer-trend-stat-value" style="color:var(--warning);">${anomalyCount}天</span>
+        </div>
+        ` : ''}
+      </div>
+    `;
+    const chartWrap = body.querySelector('.drawer-chart-wrap');
+    if (chartWrap) chartWrap.after(summaryDiv);
+  }
 }
 
 function destroyDrawerCharts() {
@@ -417,85 +490,120 @@ function renderDrawerAITab() {
     label = drawerState.monthStr;
   }
 
-  if (stats.totalExpense === 0) {
-    body.innerHTML = '<div class="drawer-empty">暂无消费数据，无法生成分析</div>';
-    return;
-  }
-
-  const catEntries = Object.entries(stats.categorySummary).sort((a, b) => b[1].amount - a[1].amount);
-  const topCat = catEntries[0];
-  const topCatRatio = stats.totalExpense > 0 ? (topCat[1].amount / stats.totalExpense * 100) : 0;
-
-  // Compare with previous period
-  let prevTotal = 0;
+  // Build comparison data
+  let comparison = null;
   if (drawerState.mode === 'week') {
     const prevRange = getRelativeWeek(drawerState.periodOffset - 1);
-    prevTotal = getWeekStats(prevRange.weekStart, prevRange.weekEnd).totalExpense;
+    const prevStats = getWeekStats(prevRange.weekStart, prevRange.weekEnd);
+    comparison = buildComparison(stats, prevStats, 'week');
   } else {
     const prevRange = getRelativeMonth(drawerState.periodOffset - 1);
-    prevTotal = getMonthStats(prevRange.monthStr).totalExpense;
+    const prevStats = getMonthStats(prevRange.monthStr);
+    comparison = buildComparison(stats, prevStats, 'month');
   }
 
-  const change = prevTotal > 0 ? ((stats.totalExpense - prevTotal) / prevTotal * 100) : 0;
-  const changeText = change > 0 ? `较上${drawerState.mode === 'week' ? '周' : '月'}增长 ${change.toFixed(1)}%`
-    : change < 0 ? `较上${drawerState.mode === 'week' ? '周' : '月'}减少 ${Math.abs(change).toFixed(1)}%`
-    : `与上${drawerState.mode === 'week' ? '周' : '月'}持平`;
+  // Use enhanced AI analysis
+  const budgetAnalysis = drawerState.mode === 'month'
+    ? getBudgetAnalysis(drawerState.monthStr)
+    : null;
 
-  // Find largest transaction
-  const allRecords = [];
-  Object.values(stats.categorySummary).forEach(cat => {
-    // Records are in the raw data
+  const analysis = analyzeContext({
+    mode: drawerState.mode,
+    stats,
+    comparison,
+    budget: budgetAnalysis
   });
-  const expenses = getRecords().filter(r => {
-    if (drawerState.mode === 'week') return r.type === 'expense' && r.date >= drawerState.weekStart && r.date <= drawerState.weekEnd;
-    return r.type === 'expense' && r.date && r.date.startsWith(drawerState.monthStr);
-  });
-  const largest = expenses.length > 0 ? expenses.reduce((a, b) => a.amount > b.amount ? a : b) : null;
 
-  // Suggestions
-  const suggestions = [];
-  if (topCatRatio > 50) {
-    suggestions.push(`「${topCat[0]}」占总支出 ${topCatRatio.toFixed(0)}%，占比偏高，建议适当控制`);
-  }
-  const foodTotal = (stats.categorySummary['三餐']?.amount || 0) + (stats.categorySummary['加餐']?.amount || 0);
-  if (foodTotal / stats.totalExpense > 0.55) {
-    suggestions.push('饮食类消费占比超过55%，建议多在食堂就餐，预计每月可节省15%-20%');
-  }
-  if (change > 15) {
-    suggestions.push('本期消费明显增长，建议回顾大额支出是否必要');
-  }
-  const budget = getMonthlyBudget();
-  if (budget > 0 && drawerState.mode === 'month' && stats.totalExpense > budget) {
-    const over = stats.totalExpense - budget;
-    suggestions.push(`本月已超出预算 ¥${over.toFixed(2)}，建议减少非必要开支`);
-  }
+  const catEntries = Object.entries(stats.categorySummary || {}).sort((a, b) => b[1].amount - a[1].amount);
 
   body.innerHTML = `
+    <!-- AI Summary -->
     <div class="drawer-ai-summary">
       <div class="drawer-ai-icon">🤖</div>
-      <div class="drawer-ai-summary-text">
-        ${drawerState.mode === 'week' ? '本周' : '本月'}共消费 <strong>¥${stats.totalExpense.toFixed(2)}</strong>，共 <strong>${stats.expenseCount || stats.transactionCount}</strong> 笔。
-        ${changeText}。
-        消费集中在：<strong>${catEntries.slice(0, 3).map(([n]) => n).join('、')}</strong>。
-        ${largest ? `最高单笔：「${largest.note || largest.category || '未知'}」¥${largest.amount.toFixed(2)}。` : ''}
-      </div>
+      <div class="drawer-ai-summary-text">${analysis.summary}</div>
     </div>
-    ${suggestions.length > 0 ? `
-    <div class="drawer-ai-suggestions">
-      <h4>💡 消费建议</h4>
-      ${suggestions.map(s => `<div class="drawer-ai-suggestion-item">${s}</div>`).join('')}
-    </div>
-    ` : ''}
-    <div class="drawer-ai-cats">
-      <h4>📊 分类占比</h4>
-      ${catEntries.map(([cat, data]) => `
-        <div class="drawer-ai-cat-row">
-          <span>${getCategoryEmoji(cat)} ${cat}</span>
-          <div class="drawer-ai-cat-bar-track"><div class="drawer-ai-cat-bar-fill" style="width:${(data.amount/stats.totalExpense*100).toFixed(0)}%"></div></div>
-          <span>${(data.amount/stats.totalExpense*100).toFixed(0)}%</span>
+
+    <!-- Insights -->
+    ${analysis.insights.length > 0 ? `
+    <div class="drawer-ai-section">
+      <h4>📊 分析洞察</h4>
+      ${analysis.insights.map(i => `
+        <div class="drawer-ai-insight-item ${i.type || 'info'}">
+          <span class="drawer-ai-insight-icon">${i.icon}</span>
+          <span>${i.text}</span>
         </div>
       `).join('')}
     </div>
+    ` : ''}
+
+    <!-- Warnings -->
+    ${analysis.warnings.length > 0 ? `
+    <div class="drawer-ai-section">
+      <h4>⚠️ 提醒</h4>
+      ${analysis.warnings.map(w => `
+        <div class="drawer-ai-insight-item ${w.type || 'warning'}">
+          <span class="drawer-ai-insight-icon">${w.icon}</span>
+          <span>${w.text}</span>
+        </div>
+      `).join('')}
+    </div>
+    ` : ''}
+
+    <!-- Suggestions -->
+    ${analysis.suggestions.length > 0 ? `
+    <div class="drawer-ai-section">
+      <h4>💡 建议</h4>
+      ${analysis.suggestions.map(s => `
+        <div class="drawer-ai-insight-item tip">
+          <span class="drawer-ai-insight-icon">${s.icon}</span>
+          <span>${s.text}</span>
+        </div>
+      `).join('')}
+    </div>
+    ` : ''}
+
+    <!-- Category Breakdown -->
+    ${catEntries.length > 0 ? `
+    <div class="drawer-ai-cats">
+      <h4>📊 分类占比</h4>
+      ${catEntries.map(([cat, data]) => {
+        const ratio = stats.totalExpense > 0 ? (data.amount / stats.totalExpense * 100) : 0;
+        let barCls = '';
+        if (ratio > 50) barCls = 'danger';
+        else if (ratio > 30) barCls = 'warning';
+        return `
+        <div class="drawer-ai-cat-row">
+          <span>${getCategoryEmoji(cat)} ${cat}</span>
+          <div class="drawer-ai-cat-bar-track"><div class="drawer-ai-cat-bar-fill ${barCls}" style="width:${ratio.toFixed(0)}%"></div></div>
+          <span>${ratio.toFixed(0)}%</span>
+        </div>
+        `;
+      }).join('')}
+    </div>
+    ` : ''}
+
+    <!-- Spending Patterns -->
+    ${stats.totalExpense > 0 ? (() => {
+      const records = getRecords().filter(r => {
+        if (drawerState.mode === 'week') return r.date >= drawerState.weekStart && r.date <= drawerState.weekEnd;
+        return r.date && r.date.startsWith(drawerState.monthStr);
+      });
+      const patterns = detectSpendingPatterns(records, drawerState.mode === 'week' ? 7 : 30);
+      return patterns.length > 0 ? `
+      <div class="drawer-ai-section" style="margin-top:12px;">
+        <h4>🔍 消费模式</h4>
+        ${patterns.map(p => `
+          <div class="drawer-ai-insight-item ${p.severity}">
+            <span class="drawer-ai-insight-icon">📌</span>
+            <div>
+              <div style="font-weight:600;font-size:0.76rem;">${p.pattern}</div>
+              <div style="font-size:0.7rem;color:var(--text-muted);">${p.suggestion}</div>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+      ` : '';
+    })() : ''}
   `;
 }
 
@@ -508,6 +616,21 @@ function renderDrawerBudgetTab() {
   const analysis = getBudgetAnalysis(drawerState.monthStr);
   const catBudgets = getCategoryBudgets();
   const categories = getCategories().filter(c => c.name !== '其他' && c.name !== '收入');
+
+  // Calculate remaining days and daily allowance
+  const now = new Date();
+  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  const daysLeft = daysInMonth - now.getDate() + 1;
+  const dailyAllowance = daysLeft > 0 && analysis.totalRemaining > 0
+    ? analysis.totalRemaining / daysLeft
+    : 0;
+
+  // AI saving suggestions
+  const catBreakdown = {};
+  analysis.categoryAnalysis.forEach(c => { catBreakdown[c.category] = { amount: c.used, count: 0 }; });
+  const savingSuggestions = analysis.totalBudget > 0
+    ? generateSavingSuggestions(catBreakdown, analysis.totalBudget)
+    : [];
 
   body.innerHTML = `
     <!-- Total Budget -->
@@ -533,7 +656,31 @@ function renderDrawerBudgetTab() {
           <span>剩余</span>
           <span class="${analysis.totalRemaining >= 0 ? 'income' : 'expense'}">¥${analysis.totalRemaining.toFixed(2)}</span>
         </div>
+        ${analysis.totalBudget > 0 ? `
+        <div class="drawer-budget-row" style="margin-top:6px;padding-top:8px;border-top:1px solid var(--border-glass);">
+          <span style="color:var(--text-muted);">剩余 ${daysLeft} 天</span>
+          <span style="color:var(--accent-light);font-weight:600;">日均 ¥${dailyAllowance.toFixed(2)}</span>
+        </div>
+        ` : ''}
       </div>
+
+      ${analysis.totalUsage > 100 ? `
+      <div class="drawer-budget-alert danger">
+        <span>🚨</span>
+        <div>
+          <div style="font-weight:600;">预算已超支 ¥${Math.abs(analysis.totalRemaining).toFixed(2)}</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);">建议减少非必要开支</div>
+        </div>
+      </div>
+      ` : analysis.totalUsage > 80 ? `
+      <div class="drawer-budget-alert warning">
+        <span>⚡</span>
+        <div>
+          <div style="font-weight:600;">预算即将用完</div>
+          <div style="font-size:0.72rem;color:var(--text-muted);">剩余 ${daysLeft} 天，日均可用 ¥${dailyAllowance.toFixed(2)}</div>
+        </div>
+      </div>
+      ` : ''}
     </div>
 
     <!-- Category Budgets -->
@@ -545,11 +692,13 @@ function renderDrawerBudgetTab() {
         const usedAmt = used ? used.used : 0;
         const usage = b > 0 ? (usedAmt / b * 100) : 0;
         const status = usage > 100 ? 'danger' : usage > 80 ? 'warning' : 'safe';
+        const overBudget = b > 0 && usedAmt > b ? `超 ¥${(usedAmt - b).toFixed(0)}` : '';
+        const remaining = b > 0 ? `剩 ¥${Math.max(b - usedAmt, 0).toFixed(0)}` : '';
         return `
         <div class="drawer-budget-cat-row">
           <div class="drawer-budget-cat-header">
             <span>${cat.emoji} ${cat.name}</span>
-            <span class="drawer-budget-cat-used expense">已用 ¥${usedAmt.toFixed(0)}</span>
+            <span class="drawer-budget-cat-used ${usage > 100 ? 'expense' : ''}">已用 ¥${usedAmt.toFixed(0)}</span>
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
             <input type="number" class="drawer-budget-input" id="budget_input_${cat.name}"
@@ -561,12 +710,28 @@ function renderDrawerBudgetTab() {
           <div class="budget-bar" style="margin-top:6px;">
             <div class="budget-fill ${status}" style="width:${Math.min(usage, 100)}%"></div>
           </div>
-          ${usage > 80 ? `<div style="font-size:var(--text-xs);color:var(--${status === 'danger' ? 'expense' : 'warning'});margin-top:4px;">${status === 'danger' ? '⚠️ 已超预算！' : '⚡ 即将超出预算'}</div>` : ''}
-          ` : ''}
+          <div style="display:flex;justify-content:space-between;margin-top:4px;">
+            <span style="font-size:var(--text-xs);color:var(--text-muted);">${remaining}</span>
+            ${overBudget ? `<span style="font-size:var(--text-xs);color:var(--expense);font-weight:600;">⚠️ ${overBudget}</span>` : ''}
+          </div>
+          ` : '<div style="font-size:0.68rem;color:var(--text-muted);margin-top:4px;">未设置预算</div>'}
         </div>`;
       }).join('')}
       <button class="btn btn-sm btn-outline" style="margin-top:12px;" onclick="saveAllCatBudgets()">保存全部分类预算</button>
     </div>
+
+    <!-- AI Saving Suggestions -->
+    ${savingSuggestions.length > 0 ? `
+    <div class="drawer-budget-section">
+      <h4>💡 AI 省钱分析</h4>
+      ${savingSuggestions.map(s => `
+        <div class="drawer-ai-insight-item tip" style="margin-bottom:6px;">
+          <span>💰</span>
+          <span style="font-size:0.76rem;">${s.suggestion}</span>
+        </div>
+      `).join('')}
+    </div>
+    ` : ''}
   `;
 }
 

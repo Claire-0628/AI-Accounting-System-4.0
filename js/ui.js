@@ -76,6 +76,9 @@ function renderRecordCard(record) {
   const amountStr = formatAmount(record.amount, record.type);
   const dateStr = formatDate(record.date);
   const emoji = getCategoryEmoji(record.category);
+  const tagsHtml = (record.tags && record.tags.length > 0)
+    ? `<div class="record-tags">${record.tags.map(t => `<span class="record-tag">#${t}</span>`).join('')}</div>`
+    : '';
 
   return `
     <div class="record-card ${typeClass}" data-id="${record.id}">
@@ -84,6 +87,7 @@ function renderRecordCard(record) {
         <div class="record-info">
           <div class="record-category">${record.category || '其他'}</div>
           <div class="record-note">${record.note || '无备注'}</div>
+          ${tagsHtml}
           <div class="record-meta">
             <span class="record-sub">${record.subCategory || ''}</span>
             <span class="record-date">${dateStr}</span>
@@ -474,6 +478,15 @@ function updateBudgetProgress(monthExpense) {
   else if (percent > 70) { cls = 'warning'; txt = '注意'; }
   else if (percent > 50) { cls = 'caution'; txt = '正常'; }
 
+  // Toast notification at thresholds (once per session)
+  if (percent >= 100 && !window._budgetAlerted100) {
+    window._budgetAlerted100 = true;
+    setTimeout(() => showToast(`⚠️ 本月预算已用完！超出 ¥${(monthExpense - budget).toFixed(2)}`, 'error', 4000), 500);
+  } else if (percent >= 80 && !window._budgetAlerted80) {
+    window._budgetAlerted80 = true;
+    setTimeout(() => showToast(`⚡ 本月预算已使用 ${percent.toFixed(0)}%，剩余 ¥${(budget - monthExpense).toFixed(2)}`, 'warning', 3500), 500);
+  }
+
   progressContainer.innerHTML = `
     <div class="budget-header-row">
       <span>月度预算</span>
@@ -719,6 +732,12 @@ function showAddRecordModal(defaultType = 'expense') {
           <input type="hidden" id="recordSubCategory" value="">
         </div>
 
+        <!-- 标签 -->
+        <div class="form-group" id="tagGroup">
+          <label>标签（可选，按回车添加）</label>
+          <div id="recordTagInput"></div>
+        </div>
+
         <div class="form-group">
           <label>备注（AI 将根据备注自动识别）</label>
           <input type="text" id="recordNote" class="form-input" placeholder="例：美团外卖、瑞幸咖啡..." oninput="handleNoteInput(this.value)">
@@ -893,6 +912,9 @@ function showAddRecordModal(defaultType = 'expense') {
     }
   };
 
+  // 初始化标签输入
+  setTimeout(() => renderTagInput('recordTagInput', []), 50);
+
   // 初始绑定
   bindCatChipEvents();
   bindAddCatBtn();
@@ -1007,7 +1029,11 @@ function showAddRecordModal(defaultType = 'expense') {
 
     if (isNaN(amount) || amount <= 0) { showToast('请输入有效金额', 'error'); return; }
 
-    addRecord({ type: currentType, category, subCategory: sub, amount, note, date });
+    const tags = (window._currentFormTags || []).filter(t => t && t.trim());
+    addRecord({ type: currentType, category, subCategory: sub, amount, note, date, tags });
+    // Save tags to global list
+    tags.forEach(t => addTag(t));
+    syncTagsFromRecords();
     overlay.remove();
     showToast('记录添加成功！', 'success');
     refreshAll();

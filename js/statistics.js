@@ -529,3 +529,267 @@ function getHighFrequencyMerchants(startDate, endDate, limit) {
     .sort((a, b) => b.count - a.count || b.total - a.total)
     .slice(0, limit || 5);
 }
+
+// ============================================================
+// Period Comparison
+// ============================================================
+
+/**
+ * 计算百分比变化
+ * @param {number} cur - 当前值
+ * @param {number} prev - 上期值
+ * @returns {number} 百分比 (正数=增长, 负数=减少, 0=持平)
+ */
+function calcChange(cur, prev) {
+  if (prev === 0 && cur === 0) return 0;
+  if (prev === 0) return 100; // 从上期0到本期有值，视为100%增长
+  return ((cur - prev) / Math.abs(prev)) * 100;
+}
+
+/**
+ * 计算分类变化
+ * @param {Object} curCats - 当前分类汇总 { cat: { amount, count, subs } }
+ * @param {Object} prevCats - 上期分类汇总
+ * @returns {Array<{category, curAmount, prevAmount, changePct, changeAmt}>}
+ */
+function calcCategoryChanges(curCats, prevCats) {
+  const allCats = new Set([...Object.keys(curCats || {}), ...Object.keys(prevCats || {})]);
+  const changes = [];
+  allCats.forEach(cat => {
+    const curAmt = (curCats && curCats[cat] && curCats[cat].amount) || 0;
+    const prevAmt = (prevCats && prevCats[cat] && prevCats[cat].amount) || 0;
+    changes.push({
+      category: cat,
+      emoji: getCategoryEmoji(cat),
+      curAmount: curAmt,
+      prevAmount: prevAmt,
+      changePct: calcChange(curAmt, prevAmt),
+      changeAmt: curAmt - prevAmt
+    });
+  });
+  return changes.sort((a, b) => Math.abs(b.changeAmt) - Math.abs(a.changeAmt));
+}
+
+/**
+ * 构建周期对比数据
+ * @param {Object} current - 当前周期统计
+ * @param {Object} previous - 上一周期统计
+ * @param {string} mode - 'week' | 'month'
+ * @returns {Object}
+ */
+function buildComparison(current, previous, mode) {
+  return {
+    mode,
+    current: {
+      income: current.totalIncome || 0,
+      expense: current.totalExpense || 0,
+      balance: current.balance || 0,
+      count: current.expenseCount || current.transactionCount || 0,
+      incomeCount: current.incomeCount || 0,
+      categorySummary: current.categorySummary || {}
+    },
+    previous: {
+      income: previous.totalIncome || 0,
+      expense: previous.totalExpense || 0,
+      balance: previous.balance || 0,
+      count: previous.expenseCount || previous.transactionCount || 0,
+      incomeCount: previous.incomeCount || 0,
+      categorySummary: previous.categorySummary || {}
+    },
+    changes: {
+      incomePct: calcChange(current.totalIncome || 0, previous.totalIncome || 0),
+      expensePct: calcChange(current.totalExpense || 0, previous.totalExpense || 0),
+      balancePct: calcChange(current.balance || 0, previous.balance || 0),
+      countPct: calcChange(current.expenseCount || current.transactionCount || 0, previous.expenseCount || previous.transactionCount || 0),
+      incomeCountPct: calcChange(current.incomeCount || 0, previous.incomeCount || 0),
+      categoryChanges: calcCategoryChanges(current.categorySummary, previous.categorySummary)
+    }
+  };
+}
+
+/**
+ * 获取本周对比数据（本周 vs 上周）
+ * @returns {Object}
+ */
+function getWeeklyComparison() {
+  const key = 'weekly_comparison';
+  return cached(key, () => {
+    const current = getCurrentWeekStats();
+    const prevRange = getRelativeWeek(-1);
+    const previous = getWeekStats(prevRange.weekStart, prevRange.weekEnd);
+    return buildComparison(current, previous, 'week');
+  });
+}
+
+/**
+ * 获取本月对比数据（本月 vs 上月）
+ * @returns {Object}
+ */
+function getMonthlyComparison() {
+  const key = 'monthly_comparison';
+  return cached(key, () => {
+    const current = getCurrentMonthStats();
+    const prevRange = getRelativeMonth(-1);
+    const previous = getMonthStats(prevRange.monthStr);
+    return buildComparison(current, previous, 'month');
+  });
+}
+
+// ============================================================
+// Period Details (for detail windows)
+// ============================================================
+
+/**
+ * 获取指定周期的完整明细
+ * @param {string} mode - 'week' | 'month'
+ * @param {string} [weekStart] - 周起始日期
+ * @param {string} [weekEnd] - 周结束日期
+ * @param {string} [monthStr] - 月份 "YYYY-MM"
+ * @returns {Object}
+ */
+function getPeriodDetails(mode, weekStart, weekEnd, monthStr) {
+  let records, label;
+  if (mode === 'week') {
+    records = getRecords().filter(r => r.date >= weekStart && r.date <= weekEnd);
+    label = `${weekStart} ~ ${weekEnd}`;
+  } else {
+    const m = monthStr || getCurrentMonth().monthStr;
+    records = getRecords().filter(r => r.date && r.date.startsWith(m));
+    label = m;
+  }
+
+  const incomes = records.filter(r => r.type === 'income');
+  const expenses = records.filter(r => r.type === 'expense');
+
+  const totalIncome = incomes.reduce((s, r) => s + r.amount, 0);
+  const totalExpense = expenses.reduce((s, r) => s + r.amount, 0);
+
+  // 收入分类汇总
+  const incomeCats = {};
+  incomes.forEach(r => {
+    const cat = r.category || '收入';
+    if (!incomeCats[cat]) incomeCats[cat] = { amount: 0, count: 0, records: [] };
+    incomeCats[cat].amount += r.amount;
+    incomeCats[cat].count++;
+    incomeCats[cat].records.push(r);
+  });
+
+  // 支出分类汇总（含子分类 + 记录）
+  const expenseCats = {};
+  expenses.forEach(r => {
+    const cat = r.category || '其他';
+    const sub = r.subCategory || '';
+    if (!expenseCats[cat]) {
+      expenseCats[cat] = { amount: 0, count: 0, subs: {}, records: [] };
+    }
+    expenseCats[cat].amount += r.amount;
+    expenseCats[cat].count++;
+    expenseCats[cat].records.push(r);
+    if (sub) {
+      if (!expenseCats[cat].subs[sub]) {
+        expenseCats[cat].subs[sub] = { amount: 0, count: 0, records: [] };
+      }
+      expenseCats[cat].subs[sub].amount += r.amount;
+      expenseCats[cat].subs[sub].count++;
+      expenseCats[cat].subs[sub].records.push(r);
+    }
+  });
+
+  // 转为排序数组
+  const expenseCategories = Object.entries(expenseCats)
+    .map(([name, data]) => ({
+      name,
+      emoji: getCategoryEmoji(name),
+      amount: data.amount,
+      count: data.count,
+      ratio: totalExpense > 0 ? data.amount / totalExpense : 0,
+      subs: Object.entries(data.subs)
+        .map(([sub, sd]) => ({
+          name: sub,
+          amount: sd.amount,
+          count: sd.count,
+          records: sd.records.sort((a, b) => b.date.localeCompare(a.date))
+        }))
+        .sort((a, b) => b.amount - a.amount),
+      records: data.records.sort((a, b) => b.date.localeCompare(a.date))
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const incomeCategories = Object.entries(incomeCats)
+    .map(([name, data]) => ({
+      name,
+      emoji: getCategoryEmoji(name),
+      amount: data.amount,
+      count: data.count,
+      records: data.records.sort((a, b) => b.date.localeCompare(a.date))
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  return {
+    mode,
+    label,
+    weekStart: weekStart || '',
+    weekEnd: weekEnd || '',
+    monthStr: monthStr || '',
+    totalIncome,
+    totalExpense,
+    balance: totalIncome - totalExpense,
+    transactionCount: records.length,
+    expenseCount: expenses.length,
+    incomeCount: incomes.length,
+    expenseCategories,
+    incomeCategories,
+    expenseRecords: expenses.sort((a, b) => b.date.localeCompare(a.date)),
+    incomeRecords: incomes.sort((a, b) => b.date.localeCompare(a.date)),
+    allRecords: records.sort((a, b) => b.date.localeCompare(a.date))
+  };
+}
+
+// ============================================================
+// Comparison Analysis (for AI consumption)
+// ============================================================
+
+/**
+ * 获取对比分析数据（供AI分析使用）
+ * @param {string} mode - 'week' | 'month'
+ * @returns {Object}
+ */
+function getComparisonAnalysis(mode) {
+  const comparison = mode === 'week' ? getWeeklyComparison() : getMonthlyComparison();
+  const { current, previous, changes } = comparison;
+
+  // 高增长分类
+  const growingCategories = changes.categoryChanges
+    .filter(c => c.changePct > 20 && c.curAmount > 0)
+    .slice(0, 3);
+
+  // 高减少分类
+  const decliningCategories = changes.categoryChanges
+    .filter(c => c.changePct < -20)
+    .slice(0, 3);
+
+  // 新出现的分类
+  const newCategories = changes.categoryChanges
+    .filter(c => c.prevAmount === 0 && c.curAmount > 0);
+
+  // 消失的分类
+  const goneCategories = changes.categoryChanges
+    .filter(c => c.curAmount === 0 && c.prevAmount > 0);
+
+  return {
+    comparison,
+    growingCategories,
+    decliningCategories,
+    newCategories,
+    goneCategories,
+    periodLabel: mode === 'week' ? '周' : '月',
+    summary: {
+      isBetter: changes.expensePct < 0,
+      isMoreIncome: changes.incomePct > 0,
+      expenseChange: changes.expensePct,
+      incomeChange: changes.incomePct,
+      balanceChange: changes.balancePct,
+      countChange: changes.countPct
+    }
+  };
+}

@@ -25,7 +25,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'k') { e.preventDefault(); document.getElementById('searchInput')?.focus(); }
-    if (e.key === 'Escape') { closeAllDropdowns(); closeDrawer(); }
+    if (e.key === 'Escape') { closeAllDropdowns(); closeDrawer(); closePeriodDetail(); }
   });
   document.addEventListener('click', e => { if (!e.target.closest('.ocr-category-chip')) closeAllDropdowns(); });
 });
@@ -56,6 +56,8 @@ function refreshAll() {
   refreshAllChartsPlus();
   refreshAIPanel();
   refreshBillTab();
+  refreshComparisonCard();
+  renderTagFilters();
 }
 
 function renderAllRecords() { renderRecordList(getRecords(), 'recordsList'); }
@@ -70,7 +72,15 @@ function refreshAllChartsPlus() {
 // ============================================================
 // Search / Delete / Report
 // ============================================================
-function handleSearch(kw) { renderRecordList(searchRecords(kw), 'recordsList'); }
+
+// Debounced search for better performance on mobile
+let _searchTimer = null;
+function handleSearch(kw) {
+  clearTimeout(_searchTimer);
+  _searchTimer = setTimeout(() => {
+    renderRecordList(searchRecords(kw), 'recordsList');
+  }, 250);
+}
 
 async function handleDelete(id) {
   if (await showConfirm('确定删除吗？')) { deleteRecord(id); showToast('已删除', 'success'); refreshAll(); }
@@ -384,4 +394,11 @@ function dismissOnboarding() {
 // Resize
 // ============================================================
 let rd;
-window.addEventListener('resize', () => { clearTimeout(rd); rd = setTimeout(refreshAllChartsPlus, 200); });
+window.addEventListener('resize', () => {
+  clearTimeout(rd);
+  rd = setTimeout(() => {
+    refreshAllChartsPlus();
+    destroyComparisonCharts();
+    renderComparisonCard();
+  }, 200);
+});

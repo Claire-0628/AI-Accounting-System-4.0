@@ -7,6 +7,7 @@
 const STORAGE_KEY = 'ai_accounting_records';
 const THEME_KEY = 'ai_accounting_theme';
 const BUDGET_KEY = 'ai_accounting_budget';
+const TAGS_STORAGE_KEY = 'ai_accounting_tags';
 
 /**
  * 获取所有账单记录
@@ -56,7 +57,7 @@ function deleteRecord(id) {
 }
 
 /**
- * 搜索记录（按备注或分类名称模糊匹配）
+ * 搜索记录（按备注、分类、标签、金额、日期模糊匹配）
  * @param {string} keyword - 搜索关键词
  * @returns {Array} 匹配的记录数组
  */
@@ -67,7 +68,10 @@ function searchRecords(keyword) {
   return records.filter(r =>
     (r.note && r.note.toLowerCase().includes(kw)) ||
     (r.category && r.category.toLowerCase().includes(kw)) ||
-    (r.subCategory && r.subCategory.toLowerCase().includes(kw))
+    (r.subCategory && r.subCategory.toLowerCase().includes(kw)) ||
+    (r.tags && r.tags.some(t => t.toLowerCase().includes(kw))) ||
+    (r.amount && r.amount.toString().includes(kw)) ||
+    (r.date && r.date.includes(kw))
   );
 }
 
@@ -79,63 +83,6 @@ function getTodayExpense() {
   const today = new Date().toISOString().split('T')[0];
   return getRecords()
     .filter(r => r.type === 'expense' && r.date === today)
-    .reduce((sum, r) => sum + r.amount, 0);
-}
-
-/**
- * 获取本周总支出（周一到周日）
- * @returns {number}
- */
-function getWeekExpense() {
-  const now = new Date();
-  const dayOfWeek = now.getDay();
-  // 计算本周一的日期（周日为0，改为周一为起始）
-  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + mondayOffset);
-  const mondayStr = monday.toISOString().split('T')[0];
-
-  return getRecords()
-    .filter(r => r.type === 'expense' && r.date >= mondayStr)
-    .reduce((sum, r) => sum + r.amount, 0);
-}
-
-/**
- * 获取本周总收入
- * @returns {number}
- */
-function getWeekIncome() {
-  const now = new Date();
-  const dayOfWeek = now.getDay();
-  const mondayOffset = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
-  const monday = new Date(now);
-  monday.setDate(now.getDate() + mondayOffset);
-  const mondayStr = monday.toISOString().split('T')[0];
-
-  return getRecords()
-    .filter(r => r.type === 'income' && r.date >= mondayStr)
-    .reduce((sum, r) => sum + r.amount, 0);
-}
-
-/**
- * 获取本月总支出
- * @returns {number}
- */
-function getMonthExpense() {
-  const monthPrefix = new Date().toISOString().substring(0, 7); // "YYYY-MM"
-  return getRecords()
-    .filter(r => r.type === 'expense' && r.date.startsWith(monthPrefix))
-    .reduce((sum, r) => sum + r.amount, 0);
-}
-
-/**
- * 获取本月总收入
- * @returns {number}
- */
-function getMonthIncome() {
-  const monthPrefix = new Date().toISOString().substring(0, 7);
-  return getRecords()
-    .filter(r => r.type === 'income' && r.date.startsWith(monthPrefix))
     .reduce((sum, r) => sum + r.amount, 0);
 }
 
@@ -172,23 +119,6 @@ function setMonthlyBudget(amount) {
 }
 
 /**
- * 获取本月各分类支出汇总
- * @returns {Object} { 分类名: 金额 }
- */
-function getCategoryExpenses() {
-  const monthPrefix = new Date().toISOString().substring(0, 7);
-  const expenses = getRecords().filter(
-    r => r.type === 'expense' && r.date.startsWith(monthPrefix)
-  );
-  const summary = {};
-  expenses.forEach(r => {
-    const cat = r.category || '其他';
-    summary[cat] = (summary[cat] || 0) + r.amount;
-  });
-  return summary;
-}
-
-/**
  * 获取今日记录
  * @returns {Array}
  */
@@ -218,4 +148,57 @@ function getAvailableMonths() {
  */
 function getMonthRecords(monthStr) {
   return getRecords().filter(r => r.date && r.date.startsWith(monthStr));
+}
+
+// ============================================================
+// Tags Management
+// ============================================================
+
+/**
+ * 获取所有标签（全局标签列表）
+ * @returns {string[]}
+ */
+function getAllTags() {
+  try {
+    const data = localStorage.getItem(TAGS_STORAGE_KEY);
+    return data ? JSON.parse(data) : [];
+  } catch (e) { return []; }
+}
+
+/**
+ * 保存全局标签列表
+ * @param {string[]} tags
+ */
+function saveAllTags(tags) {
+  localStorage.setItem(TAGS_STORAGE_KEY, JSON.stringify(tags));
+}
+
+/**
+ * 添加标签到全局列表
+ * @param {string} name
+ */
+function addTag(name) {
+  if (!name || !name.trim()) return;
+  const trimmed = name.trim();
+  const tags = getAllTags();
+  if (!tags.includes(trimmed)) {
+    tags.push(trimmed);
+    saveAllTags(tags);
+  }
+}
+
+/**
+ * 从所有记录中提取标签（同步全局标签列表）
+ * @returns {string[]}
+ */
+function syncTagsFromRecords() {
+  const tagSet = new Set();
+  getRecords().forEach(r => {
+    if (r.tags && Array.isArray(r.tags)) {
+      r.tags.forEach(t => { if (t && t.trim()) tagSet.add(t.trim()); });
+    }
+  });
+  const tags = [...tagSet].sort();
+  saveAllTags(tags);
+  return tags;
 }
